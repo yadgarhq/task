@@ -722,6 +722,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "metrics"
+version = "0.25.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "eb1b882a87a42420c952fbb7173ff4fa5d380b51eb26c95bf77435811201db7a"
+dependencies = [
+ "portable-atomic",
+ "rapidhash",
+]
+
+[[package]]
 name = "metrics-exporter-prometheus"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -734,7 +744,7 @@ dependencies = [
  "hyper-util",
  "indexmap",
  "ipnet",
- "metrics",
+ "metrics 0.24.6",
  "metrics-util",
  "quanta",
  "thiserror",
@@ -753,7 +763,7 @@ dependencies = [
  "crossbeam-utils",
  "hashbrown 0.16.1",
  "indexmap",
- "metrics",
+ "metrics 0.24.6",
  "ordered-float",
  "quanta",
  "radix_trie",
@@ -2021,7 +2031,7 @@ name = "yadgar-dial"
 version = "0.1.0"
 source = "git+https://github.com/yadgarhq/dial.git?tag=v0.2.35#24205876de07478b17f5a16ca868e1b29282f20b"
 dependencies = [
- "metrics",
+ "metrics 0.24.6",
  "rustls",
  "rustls-pki-types",
  "thiserror",
@@ -2035,7 +2045,7 @@ name = "yadgar-lifecycle"
 version = "0.1.0"
 source = "git+https://github.com/yadgarhq/lifecycle.git?tag=v0.4.3#2bb376aa110ae2cfbbe191a423b17d61558d2426"
 dependencies = [
- "metrics",
+ "metrics 0.24.6",
  "rustls",
  "rustls-pki-types",
  "serde",
@@ -2053,7 +2063,7 @@ name = "yadgar-task"
 version = "0.1.0"
 dependencies = [
  "http",
- "metrics",
+ "metrics 0.25.1",
  "metrics-util",
  "prost",
  "prost-types",
@@ -2078,7 +2088,7 @@ name = "yadgar-telemetry"
 version = "0.1.0"
 source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.2.19#76cf6b26e4b4051286cae74bcb8ddebccf89ab9c"
 dependencies = [
- "metrics",
+ "metrics 0.24.6",
  "metrics-exporter-prometheus",
  "prost",
  "prost-types",
