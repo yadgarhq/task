@@ -88,7 +88,7 @@ tokio = { version = "1", features = [
 # way `tests/assembly.rs` can assert that the gauge this service publishes
 # carries `service = "task"`. The FACADE only, and a dev-dependency now — the
 # binary installs the exporter and `yadgar-lifecycle` owns the gauge.
-metrics = "0.24"
+metrics = "0.25"
 metrics-util = { version = "0.20", features = ["debugging"] }
 # `tests/service.rs` serves a scripted TaskDbService on loopback and points the
 # real handlers at it, so the codec, the trailers and the Status round-trip are
