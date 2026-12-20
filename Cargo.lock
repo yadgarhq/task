@@ -2019,7 +2019,7 @@ dependencies = [
 [[package]]
 name = "yadgar-dial"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/dial.git?tag=v0.2.38#e86ad604454b712eed36ffe52bdeafe7a1e8e67b"
+source = "git+https://github.com/yadgarhq/dial.git?tag=v0.2.39#7b653bef3d8154abea443452e26a82eeea34863e"
 dependencies = [
  "metrics",
  "rustls",
