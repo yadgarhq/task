@@ -284,11 +284,13 @@ message Meta {
   // with FAILED_PRECONDITION.
   uint64 version = 2;
 
-  // Hierarchical project path of variable depth (D53): "quinyx/forecast" for a
-  // single repo, "quinyx/qwfm/forecast" for a service inside a monorepo. The
-  // hierarchy is SEMANTIC — a query at "quinyx/qwfm" matches every descendant —
-  // so a -db filters this by prefix, not by equality. Renames resolve through an
-  // alias rather than rewriting records.
+  // Holds the project URN `yadgar:project:<uuid>` of the project this record
+  // lives in (ADR-1781), assigned by project-db and never changed. NEVER the
+  // project's name: a name ("quinyx/forecast", "local/notes") is a per-caller
+  // label the gateway resolves to this id, so two users may each own a project
+  // with the same name, and a rename changes the label and not one stored
+  // record. A -db matches this by equality; a subtree read arrives as
+  // `Scope.project_ids` (ADR-1785).
   string project_id = 3;
 
   // Who PRIVATE means, and the only user permitted to delete (D26).
@@ -326,13 +328,16 @@ message Meta {
 // Caller identity and reach, attested by the gateway from the request's
 // credentials. Never supplied by the caller itself.
 // Scoping is TWO-DIMENSIONAL and the axes are independent (D53). Visibility says
-// who may see a record; project depth says where it lives. A TEAM-visible record
-// at "quinyx/qwfm/forecast" reaches a teammate querying "quinyx/qwfm" because it
-// passes on both axes. Collapsing them into one ladder is the plausible-looking
-// mistake.
+// who may see a record; the project says where it lives. A TEAM-visible record
+// in the project named "quinyx/qwfm/forecast" reaches a teammate querying
+// "quinyx/qwfm" because it passes on both axes: the gateway expands the parent
+// name into `project_ids`, and the record's project id is in that set.
+// Collapsing them into one ladder is the plausible-looking mistake.
 message Scope {
   string user_id = 1;
-  // The subtree being queried. Matches this path and everything beneath it.
+  // Holds the project URN `yadgar:project:<uuid>` that the gateway resolved
+  // the caller's project name to (ADR-1781), never the name itself. The one
+  // target of a write. A -db matches it by equality, never as a prefix.
   string project_id = 2;
   // Every team the caller belongs to. A -db service filters
   // visibility == TEAM against this list.
@@ -404,6 +409,16 @@ message Scope {
   // setting and fall back to a default, reintroducing the failure the refusal
   // exists to prevent. Presence is not a third value.
   InheritedSetting owner_reads_own_record = 6;
+
+  // This is the read set; empty means `{project_id}`; a write targets `project_id` only.
+  //
+  // Project URNs, as `project_id`. The gateway fills this for a read with the
+  // resolved project's id plus the id of every project under its name that the
+  // caller could read when claimed directly (ADR-1785, OQ1). A read matches
+  // `project_id IN (project_ids)`. A -db that receives a non-empty set without
+  // `project_id` in it refuses with INVALID_ARGUMENT; a -db may also refuse a
+  // set larger than its stated bound with INVALID_ARGUMENT naming the count.
+  repeated string project_ids = 7;
 }
 
 // WHO THE GATEWAY BELIEVED WAS CALLING AN ADMINISTRATIVE RPC, CARRIED FOR THE
@@ -598,3 +613,18 @@ message UnverifiedActor {
 message Idempotency {
   string key = 1;
 }
+
+// THE CROSS-MODULE REASON-TOKEN LIST (ADR-1625, placed here by ADR-1786).
+//
+// A refusal listed here carries a message that starts with an upper-case
+// reason token and a colon, for a program to branch on. The gateway passes a
+// tokened message through verbatim on FAILED_PRECONDITION, INVALID_ARGUMENT,
+// NOT_FOUND and RESOURCE_EXHAUSTED. A module may emit only tokens on this list;
+// a new token reaches callers only after this list and the gateway's
+// REASON_TOKENS carry it. Each entry gives the token, its gRPC code and one
+// sentence. ADR-1042's task tokens stay on `yadgar.taskapi.v1.EditTaskRequest`.
+//
+//   PROJECT_NAMESPACE_RESERVED  FAILED_PRECONDITION: the name lies under an
+//                               organisation namespace the seeder declares,
+//                               so no user may create or rename a project
+//                               into it (ADR-1781).

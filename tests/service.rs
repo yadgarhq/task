@@ -1295,7 +1295,104 @@ fn a_caller_scope(setting: Option<common::InheritedSetting>) -> common::Scope {
         instance_id: "instance-4711".into(),
         request_id: "request-4711".into(),
         owner_reads_own_record: setting,
+        project_ids: vec![],
     }
+}
+
+const PROJECT_URN: &str = "yadgar:project:01920000-0000-7000-8000-00000000a001";
+const PROJECT_URN_OTHER: &str = "yadgar:project:01920000-0000-7000-8000-00000000b002";
+
+/// A scope whose project is a URN and whose read set holds two ids, in an order
+/// a sort would change. Written exhaustively, like `a_caller_scope`.
+fn a_scope_of_ids() -> common::Scope {
+    common::Scope {
+        user_id: "yadgar:user:the-owner".into(),
+        project_id: PROJECT_URN.into(),
+        team_ids: vec![],
+        instance_id: "instance-4711".into(),
+        request_id: "request-4711".into(),
+        owner_reads_own_record: None,
+        project_ids: vec![PROJECT_URN_OTHER.into(), PROJECT_URN.into()],
+    }
+}
+
+/// The store receives the URN byte for byte, on a write and on a read. No hop
+/// treats `project_id` as a name: no lower-casing, no segment check, no rewrite.
+#[tokio::test]
+async fn a_project_urn_reaches_the_store_unchanged() {
+    let (svc, seen) = wire(MockDb {
+        create: Some(Ok(db::CreateTaskResponse {
+            meta: Some(store_meta()),
+            number: 4711,
+        })),
+        get: Some(Ok(db::GetTaskResponse {
+            task: Some(a_stored_task(db::TaskStatus::Open as i32)),
+        })),
+        ..Default::default()
+    })
+    .await;
+
+    svc.create_task(Request::new(api::CreateTaskRequest {
+        idempotency: None,
+        scope: Some(a_scope_of_ids()),
+        title: "a title".into(),
+        body: String::new(),
+        tags: vec![],
+        links: vec![],
+    }))
+    .await
+    .expect("the store accepted it");
+    svc.read_task(Request::new(api::ReadTaskRequest {
+        scope: Some(a_scope_of_ids()),
+        key: Some(api::read_task_request::Key::Number(4711)),
+    }))
+    .await
+    .expect("the store had it");
+
+    let seen = seen.lock().unwrap();
+    let created = seen.create[0].scope.clone().expect("a scope on the write");
+    let read = seen.get[0].scope.clone().expect("a scope on the read");
+    assert!(created.project_id == PROJECT_URN, "write: URN was altered");
+    assert!(read.project_id == PROJECT_URN, "read: URN was altered");
+}
+
+/// Field 7 crosses the hop whole: the same two ids, in the caller's order. At a
+/// proto pin without field 7, prost would drop it here without an error.
+#[tokio::test]
+async fn a_project_id_set_reaches_the_store_in_the_callers_order() {
+    let (svc, seen) = wire(MockDb {
+        list: Some(Ok(db::ListTasksResponse {
+            tasks: vec![],
+            next_page_token: String::new(),
+        })),
+        get: Some(Ok(db::GetTaskResponse {
+            task: Some(a_stored_task(db::TaskStatus::Open as i32)),
+        })),
+        ..Default::default()
+    })
+    .await;
+
+    svc.find_tasks(Request::new(api::FindTasksRequest {
+        scope: Some(a_scope_of_ids()),
+        statuses: vec![],
+        page_size: 0,
+        page_token: String::new(),
+    }))
+    .await
+    .expect("the store answered");
+    svc.read_task(Request::new(api::ReadTaskRequest {
+        scope: Some(a_scope_of_ids()),
+        key: Some(api::read_task_request::Key::Number(4711)),
+    }))
+    .await
+    .expect("the store had it");
+
+    let seen = seen.lock().unwrap();
+    let expected = vec![PROJECT_URN_OTHER.to_string(), PROJECT_URN.to_string()];
+    let listed = seen.list[0].scope.clone().expect("a scope on the find");
+    let read = seen.get[0].scope.clone().expect("a scope on the read");
+    assert!(listed.project_ids == expected, "find: the id set changed");
+    assert!(read.project_ids == expected, "read: the id set changed");
 }
 
 /// THE POINT OF THE PIN BUMP, ASSERTED ON THE WIRE.
