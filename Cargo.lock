@@ -1962,7 +1962,7 @@ dependencies = [
 [[package]]
 name = "yadgar-dial"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/dial.git?tag=v0.3.1#a1e875678b3889e438cce394d0a0d03f737cb284"
+source = "git+https://github.com/yadgarhq/dial.git?tag=v0.3.2#8a9602a138bd9a9e655751923c2a13fd57b7bba5"
 dependencies = [
  "metrics",
  "rustls",
@@ -1976,7 +1976,7 @@ dependencies = [
 [[package]]
 name = "yadgar-lifecycle"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/lifecycle.git?tag=v0.5.2#56d5186855c4b23b5b65c42a267b2c9ef5c7f02b"
+source = "git+https://github.com/yadgarhq/lifecycle.git?tag=v0.5.3#bb42a4f80d2d72d63297054db2d9d83379a83274"
 dependencies = [
  "metrics",
  "rustls",
