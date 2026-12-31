@@ -17,7 +17,7 @@ mod support;
 use std::net::TcpListener;
 use std::process::Command;
 
-use support::{cleartext_env, run_to_exit, Booted, BIN, MARGIN};
+use support::{cleartext_env, run_to_exit, run_to_exit_with_document, Booted, BIN, MARGIN};
 
 /// The `Error: ` line from a refused boot, held to plain Display.
 fn refusal_line(status: std::process::ExitStatus, stderr: &str) -> String {
@@ -278,4 +278,29 @@ fn free_port() -> String {
         .local_addr()
         .expect("a bound listener has an address")
         .to_string()
+}
+
+/// yaadgaar #1486 (ADR-0591): the rotation schedule's refusal keeps its cause
+/// out of `Display` (it is the `source`), so the binary must walk the chain. A
+/// poll interval of `60s` is refused naming the knob AND the parse reason,
+/// which prints exactly once.
+#[test]
+fn an_unparsable_rotation_interval_prints_its_parse_reason_once() {
+    let (status, stderr) = run_to_exit_with_document(
+        &cleartext_env(),
+        "tlsRotation:\n  pollSeconds: 60s\n  splayMaxSeconds: 300\n",
+    );
+    assert!(
+        !status.success(),
+        "a refused boot must exit non-zero: {stderr}"
+    );
+    assert!(
+        stderr.contains("pollSeconds"),
+        "the knob is not named: {stderr}"
+    );
+    assert_eq!(
+        stderr.matches("invalid digit found in string").count(),
+        1,
+        "the parse reason must print exactly once: {stderr}"
+    );
 }

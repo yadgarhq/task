@@ -249,7 +249,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // chose — and refusing it here means it is refused on a cleartext
     // deployment too, which is where it would otherwise sit unnoticed until the
     // cut-over.
-    let schedule = config.schedule().map_err(|e| e.to_string())?;
+    let schedule = config.schedule().map_err(|e| refusal(&e))?;
     let channel = upstream::connect(&db_host, db_port, db_tls.as_ref(), request_timeout)
         .await
         // `refusal` rather than `to_string()` (ledger 733, ledger 740): see its
