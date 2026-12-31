@@ -111,7 +111,13 @@ pub struct Booted {
 impl Booted {
     /// Start the binary with exactly `vars` (and `PATH`) in its environment.
     pub fn start(vars: &[(&str, &str)]) -> Self {
-        let root = fresh_root();
+        Self::start_with(vars, FIXTURE)
+    }
+
+    /// [`Booted::start`] with `document` as the shared configuration document
+    /// instead of [`FIXTURE`], for a refusal the document itself causes.
+    pub fn start_with(vars: &[(&str, &str)], document: &str) -> Self {
+        let root = fresh_root(document);
         // `unshare`, `mount` and `sh` are found on the caller's PATH; on some
         // hosts none of them is under /usr/bin. A rig with no PATH fails here
         // rather than guessing one.
@@ -285,6 +291,13 @@ pub fn run_to_exit(vars: &[(&str, &str)]) -> (ExitStatus, String) {
     (status, booted.seen().join("\n"))
 }
 
+/// [`run_to_exit`] with `document` as the shared configuration document.
+pub fn run_to_exit_with_document(vars: &[(&str, &str)], document: &str) -> (ExitStatus, String) {
+    let mut booted = Booted::start_with(vars, document);
+    let status = booted.wait_for_exit("after refusing its boot", BOOT_DEADLINE);
+    (status, booted.seen().join("\n"))
+}
+
 /// The exit status as a sentence that says whether a signal ended it.
 pub fn describe(status: Option<ExitStatus>) -> String {
     match status {
@@ -299,7 +312,7 @@ pub fn describe(status: Option<ExitStatus>) -> String {
 /// Under the system temp dir, which must not itself be an overlay: an overlay's
 /// upperdir cannot sit on one. The name carries a counter as well as the pid,
 /// because the cases of a target run on threads of one process (ledger 706).
-fn fresh_root() -> PathBuf {
+fn fresh_root(document: &str) -> PathBuf {
     static SEQ: AtomicU64 = AtomicU64::new(0);
     let root = std::env::temp_dir().join(format!(
         "yadgar-task-exit-chain-{}-{}",
@@ -309,7 +322,7 @@ fn fresh_root() -> PathBuf {
     for dir in ["upper", "work", "shared"] {
         std::fs::create_dir_all(root.join(dir)).expect("the test root must be created");
     }
-    std::fs::write(root.join("shared").join("shared.yaml"), FIXTURE)
+    std::fs::write(root.join("shared").join("shared.yaml"), document)
         .expect("the fixture document must be written");
     root
 }
