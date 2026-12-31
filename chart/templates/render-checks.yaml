@@ -328,7 +328,7 @@ the `tls.clientAuth` ones above.
 */}}
 {{- if not (hasKey .Values "server") }}
 {{- fail (join "" (list
-      "task: `server` is absent from the values. It holds `server.limits`, the four "
+      "task: `server` is absent from the values. It holds `server.limits`, the five "
       "listener limits the binary refuses to boot without (ADR-1006). Helm deletes a "
       "null-valued key that a chart in the tree declares, and restores no default. Write "
       "the keys you mean, or omit `server` entirely and this chart's own defaults apply.")) }}
@@ -341,7 +341,7 @@ the `tls.clientAuth` ones above.
 {{- end }}
 {{- if not (hasKey .Values.server "limits") }}
 {{- fail (join "" (list
-      "task: `server.limits` is absent. The binary refuses to boot without its four "
+      "task: `server.limits` is absent. The binary refuses to boot without its five "
       "values (ADR-1006). Write the keys you mean, or omit `server` entirely and this "
       "chart's own defaults apply.")) }}
 {{- end }}

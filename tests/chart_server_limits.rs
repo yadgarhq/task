@@ -18,11 +18,9 @@ use serde_json::Value;
 use yadgar_lifecycle::serve_tls::ServerLimits;
 
 /// Each leaf under `server.limits`, its ADR-1006 default, the library's range,
-/// and the variable `templates/deployment.yaml` renders it into. The range is
-/// `None` for `maxConnectionAgeSeconds` until the lifecycle pin carries
+/// and the variable `templates/deployment.yaml` renders it into. The age range is
 /// `ServerLimits::MAX_CONNECTION_AGE_SECS` (yadgarhq/lifecycle#78, v0.4.0); its
-/// literal bounds are held by `the_connection_age_schema_bounds_are_the_literal_range`,
-/// and the pin-bump PR replaces the `None` with the const.
+/// literal bounds are also held by `the_connection_age_schema_bounds_are_the_literal_range`.
 const LIMITS: [(&str, u64, Option<RangeInclusive<u64>>, &str); 5] = [
     (
         "maxConcurrentStreams",
@@ -51,7 +49,7 @@ const LIMITS: [(&str, u64, Option<RangeInclusive<u64>>, &str); 5] = [
     (
         "maxConnectionAgeSeconds",
         1800,
-        None,
+        Some(ServerLimits::MAX_CONNECTION_AGE_SECS),
         "LISTEN_MAX_CONNECTION_AGE_SECS",
     ),
 ];
@@ -183,7 +181,7 @@ fn the_deployment_renders_each_variable_from_its_chart_key() {
     );
     for (leaf, _, _, var) in LIMITS {
         let at = deployment
-            .find(&format!("- name: {var}"))
+            .find(&format!("- name: {var}\n"))
             .unwrap_or_else(|| panic!("deployment.yaml must render {var}"));
         let next: String = deployment[at..]
             .lines()
