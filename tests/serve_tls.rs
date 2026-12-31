@@ -666,7 +666,7 @@ async fn a_certificate_and_a_key_that_do_not_match_refuse_the_boot() {
 /// the `Debug` of a `#[non_exhaustive]`, `Copy` enum (`:121-133`). The colon in
 /// front of it is rustls's own punctuation, not a join this walk performed.
 /// Reading a layer boundary out of a colon in rendered output is exactly the
-/// mistake ADR-0591 exists to stop, and the correction came from reading the two
+/// mistake this test exists to stop, and the correction came from reading the two
 /// crates rather than from anything CI reported.
 ///
 /// So the assertion below is on the DELIBERATE `Display` string and NOT on that
@@ -682,7 +682,7 @@ async fn a_certificate_and_a_key_that_do_not_match_refuse_the_boot() {
 /// **THE HOP IS WALKED BY THE BINARY NOW, not inside the type.** The lifted
 /// `ServeTlsError::Unusable` keeps tonic's error as its `#[source]` rather than
 /// flattening it into a `detail` string, so the estate's one chain flattener
-/// (ADR-0591) is what renders it — `main.rs` hands the builder's refusal to
+/// (ledger 590, 733) is what renders it — `main.rs` hands the builder's refusal to
 /// `refusal`, which is `yadgar_telemetry::diagnose::chain`. This asserts the
 /// chain carries the reason; a type that dropped the source turns it red.
 #[tokio::test]
