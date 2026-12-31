@@ -280,7 +280,7 @@ fn free_port() -> String {
         .to_string()
 }
 
-/// yaadgaar #1486 (ADR-0591): the rotation schedule's refusal keeps its cause
+/// yaadgaar #1486 (ledger 590, 733): the rotation schedule's refusal keeps its cause
 /// out of `Display` (it is the `source`), so the binary must walk the chain. A
 /// poll interval of `60s` is refused naming the knob AND the parse reason,
 /// which prints exactly once.

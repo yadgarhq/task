@@ -99,10 +99,10 @@ fn env_required(key: &str) -> Result<String, String> {
 }
 
 /// The `task-db` boot refusal — and the listener's — flattened through the
-/// estate's one error-chain walker (ledger 733, ledger 740, ADR-0591) instead
+/// estate's one error-chain walker (ledger 590, 733, 740) instead
 /// of a second copy.
 ///
-/// **THE LISTENER'S TWO SITES TAKE IT TOO (B-U5, ADR-0591).** The lifted
+/// **THE LISTENER'S TWO SITES TAKE IT TOO (B-U5; ledger 590, 733).** The lifted
 /// `ServeTlsError::Unusable` keeps tonic's error as its `#[source]` rather than
 /// flattening it into its own sentence, so a bare `to_string()` on
 /// `serve::builder` would print only "the serving identity … is unusable" and
