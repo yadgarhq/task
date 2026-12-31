@@ -203,7 +203,7 @@ fn a_missing_or_out_of_range_request_timeout_names_the_variable_and_the_chart_ke
     }
 }
 
-/// ADR-1006: the listener's four protocol limits have no compiled-in default
+/// ADR-1006: the listener's five protocol limits have no compiled-in default
 /// (ADR-0569), so an absent one refuses the boot, naming the variable AND the
 /// `server.limits` chart value that renders it — through `main`, so a `main`
 /// that never read them, or read them under another prefix or chart key, turns
@@ -227,6 +227,10 @@ fn an_absent_server_limit_is_refused_naming_the_variable_and_the_chart_key() {
         (
             "LISTEN_MAX_HEADER_LIST_BYTES",
             "server.limits.maxHeaderListBytes",
+        ),
+        (
+            "LISTEN_MAX_CONNECTION_AGE_SECS",
+            "server.limits.maxConnectionAgeSeconds",
         ),
     ] {
         let mut vars = cleartext_env();
