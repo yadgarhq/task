@@ -199,7 +199,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // (TLS) or "0" (cleartext); absent or anything else refuses the boot. Every
     // server in the estate serves TLS (ledger 1294), so "0" is the explicit
     // reverted state, not a fallback: it can be flipped back on its own, and it
-    // logs a warning if a CA bundle is still configured.
+    // logs a warning if a CA bundle or a client certificate is still configured.
     //
     // `.to_string()` on the way out. It dates from when `main` returned
     // `Result` and Rust printed a bare `?` here with Debug, as
