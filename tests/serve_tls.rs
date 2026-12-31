@@ -782,3 +782,55 @@ async fn required_refuses_a_client_certificate_from_another_authority() {
         "a leaf from an authority the listener does not trust must be refused"
     );
 }
+
+/// `optional` is the staging step between `off` and `required`: a caller
+/// presenting no certificate is still answered.
+#[tokio::test]
+async fn optional_answers_a_client_presenting_no_certificate() {
+    let p = pki(SERVED_NAME);
+    let cert = TempPem::with(&p.cert_pem);
+    let key = TempPem::with(&p.key_pem);
+    let ca = TempPem::with(&p.ca_pem);
+    let tls = verifying(cert.path(), key.path(), "optional", Some(ca.path()));
+    let port = serve_on_localhost(Some(&tls)).await;
+
+    assert_eq!(presenting(port, &p.ca_pem, None).await, Ok(200));
+}
+
+/// The other half of `optional`: a leaf the configured authority issued is
+/// answered. Without it the refusal below would pass against a listener that
+/// turns every presented certificate away.
+#[tokio::test]
+async fn optional_answers_a_client_presenting_a_certificate_from_the_client_ca() {
+    let p = pki(SERVED_NAME);
+    let cert = TempPem::with(&p.cert_pem);
+    let key = TempPem::with(&p.key_pem);
+    let ca = TempPem::with(&p.ca_pem);
+    let tls = verifying(cert.path(), key.path(), "optional", Some(ca.path()));
+    let port = serve_on_localhost(Some(&tls)).await;
+
+    let leaf = p.client_leaf();
+    assert_eq!(presenting(port, &p.ca_pem, Some(&leaf)).await, Ok(200));
+}
+
+/// `optional` waives the demand for a certificate, not the check of one that is
+/// presented: a leaf from a FOREIGN authority is refused, as under `required`.
+///
+/// MUTATION: a listener that installs `client_ca_root` only for `required` (so
+/// `optional` verifies nothing) turns this red (yaadgaar 620).
+#[tokio::test]
+async fn optional_refuses_a_client_certificate_from_another_authority() {
+    let p = pki(SERVED_NAME);
+    let cert = TempPem::with(&p.cert_pem);
+    let key = TempPem::with(&p.key_pem);
+    let ca = TempPem::with(&p.ca_pem);
+    let tls = verifying(cert.path(), key.path(), "optional", Some(ca.path()));
+    let port = serve_on_localhost(Some(&tls)).await;
+
+    let stranger = pki(SERVED_NAME).client_leaf();
+    let outcome = presenting(port, &p.ca_pem, Some(&stranger)).await;
+    assert!(
+        outcome.is_err(),
+        "an optional listener must refuse a leaf from an authority it does not trust"
+    );
+}
