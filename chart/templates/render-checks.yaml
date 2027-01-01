@@ -248,12 +248,25 @@ is a Go template type error ("incompatible types for comparison") rather than
 a clean refusal. The message says so by name: writing `clientAuth: "off"`
 quoted is the one-character fix.
 
-TWO MORE REFUSALS, each a boot refusal the binary would otherwise raise in a
-crash loop: a verifying mode on a cleartext listener (`tls.enabled: false`),
-and a verifying mode with no client CA Secret named. `clientCaSecret: ""`
+ONE MORE REFUSAL, a boot refusal the binary would otherwise raise in a crash
+loop: a verifying mode with no client CA Secret named. `clientCaSecret: ""`
 counts as unnamed — the mount's gate is its truthiness.
+
+WITH `tls.enabled` FALSE NONE OF THIS RUNS (yaadgaar #1497 option B, ADR-1918;
+ADR-0975 parity with iam). `templates/deployment.yaml` then renders the
+CONSTANT "off", because the binary refuses any other mode beside a cleartext
+listener (lifecycle `ClientAuthWithoutTls`, ADR-0854), so the user's value is
+ignored and not validated. The D80 all-off render, which merges
+`chart/ci/values.yaml` (`required`) and sets `tls.enabled` false, needs this.
+The schema still requires the key to be present.
+
+yaadgaar #1497: with TLS on, a mode other than `required` is refused while
+`networkPolicy.enabled` is false. `off` and `optional` let a caller with no
+client certificate through the handshake, and with the NetworkPolicy off
+nothing else limits who may reach the port.
 */}}
-{{- if and (kindIs "map" .Values.tls) (not (hasKey .Values.tls "clientAuth")) }}
+{{- if and (kindIs "map" .Values.tls) .Values.tls.enabled }}
+{{- if not (hasKey .Values.tls "clientAuth") }}
 {{- fail (join "" (list
       "task: `tls.clientAuth` is absent. ADR-0854 gives this knob no compiled-in "
       "default: the binary refuses to boot without LISTEN_TLS_CLIENT_AUTH, with "
@@ -262,7 +275,6 @@ counts as unnamed — the mount's gate is its truthiness.
       "\"required\" (callers' certificates are verified against "
       "`tls.clientCaSecret`).")) }}
 {{- end }}
-{{- if kindIs "map" .Values.tls }}
 {{- if not (kindIs "string" .Values.tls.clientAuth) }}
 {{- fail (printf (join "" (list
       "task: `tls.clientAuth` must be a quoted string (\"off\", \"optional\" "
@@ -276,14 +288,6 @@ counts as unnamed — the mount's gate is its truthiness.
       "(ADR-0854) and is %s. The binary refuses any other value at boot."))
       (toJson .Values.tls.clientAuth)) }}
 {{- end }}
-{{- if and (ne .Values.tls.clientAuth "off") (not .Values.tls.enabled) }}
-{{- fail (printf (join "" (list
-      "task: `tls.clientAuth: %s` needs `tls.enabled: true`. A cleartext "
-      "listener cannot verify a client certificate, and the binary refuses "
-      "the pair at boot rather than ignore a security setting. Set "
-      "`tls.enabled: true`, or `tls.clientAuth: \"off\"`."))
-      .Values.tls.clientAuth) }}
-{{- end }}
 {{- if and (ne .Values.tls.clientAuth "off") (not .Values.tls.clientCaSecret) }}
 {{- fail (printf (join "" (list
       "task: `tls.clientAuth: %s` verifies a caller's certificate, so it needs "
@@ -291,6 +295,15 @@ counts as unnamed — the mount's gate is its truthiness.
       "bundle in `tls.clientCaSecret` (and its key in `tls.clientCaSecretKey`). "
       "Without it the chart renders no LISTEN_TLS_CLIENT_CA_FILE and the "
       "binary refuses to boot."))
+      .Values.tls.clientAuth) }}
+{{- end }}
+{{- if and (ne .Values.tls.clientAuth "required") (not (and (kindIs "map" .Values.networkPolicy) .Values.networkPolicy.enabled)) }}
+{{- fail (printf (join "" (list
+      "task: `tls.clientAuth: %s` is refused while `networkPolicy.enabled` is "
+      "false: it lets a caller with no client certificate through the "
+      "handshake, and with the NetworkPolicy off nothing else limits who may "
+      "reach task. Set `tls.clientAuth` to \"required\", or set "
+      "`networkPolicy.enabled` to true (yaadgaar 1497)."))
       .Values.tls.clientAuth) }}
 {{- end }}
 {{- end }}
