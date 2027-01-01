@@ -99,10 +99,10 @@ fn env_required(key: &str) -> Result<String, String> {
 }
 
 /// The `task-db` boot refusal — and the listener's — flattened through the
-/// estate's one error-chain walker (ledger 733, ledger 740, ADR-0591) instead
+/// estate's one error-chain walker (ledger 590, 733, 740) instead
 /// of a second copy.
 ///
-/// **THE LISTENER'S TWO SITES TAKE IT TOO (B-U5, ADR-0591).** The lifted
+/// **THE LISTENER'S TWO SITES TAKE IT TOO (B-U5; ledger 590, 733).** The lifted
 /// `ServeTlsError::Unusable` keeps tonic's error as its `#[source]` rather than
 /// flattening it into its own sentence, so a bare `to_string()` on
 /// `serve::builder` would print only "the serving identity … is unusable" and
@@ -199,7 +199,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // (TLS) or "0" (cleartext); absent or anything else refuses the boot. Every
     // server in the estate serves TLS (ledger 1294), so "0" is the explicit
     // reverted state, not a fallback: it can be flipped back on its own, and it
-    // logs a warning if a CA bundle is still configured.
+    // logs a warning if a CA bundle or a client certificate is still configured.
     //
     // `.to_string()` on the way out. It dates from when `main` returned
     // `Result` and Rust printed a bare `?` here with Debug, as
@@ -249,7 +249,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // chose — and refusing it here means it is refused on a cleartext
     // deployment too, which is where it would otherwise sit unnoticed until the
     // cut-over.
-    let schedule = config.schedule().map_err(|e| e.to_string())?;
+    let schedule = config.schedule().map_err(|e| refusal(&e))?;
     let channel = upstream::connect(&db_host, db_port, db_tls.as_ref(), request_timeout)
         .await
         // `refusal` rather than `to_string()` (ledger 733, ledger 740): see its
