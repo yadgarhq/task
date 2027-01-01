@@ -2,6 +2,8 @@
 
 use tonic::Status;
 use yadgar_dial::Deadline;
+use yadgar_telemetry::grpc::store_refusal::reason_of;
+use yadgar_telemetry::pb::yadgar::common::v1::StoreRefusalReason;
 
 use crate::pb::yadgar::task::v1 as db;
 use crate::pb::yadgar::task::v1::task_db_service_client::TaskDbServiceClient;
@@ -25,6 +27,9 @@ use crate::rules;
 /// Being a CHILD module is also what lets it reach `Task`'s private `db` field,
 /// `tel_scope` and `passthrough` without any of them widening.
 mod handlers;
+
+#[cfg(test)]
+mod tests;
 
 /// Keyed retries (ADR-1051): the lookup ahead of the read, and what a hit
 /// replays. A child for the same reason `handlers` is one.
@@ -295,6 +300,26 @@ fn transition_target(
     Ok((key, to))
 }
 
+/// The counter of store refusals, by the store's reason (yaadgaar 154).
+///
+/// One label, `reason`, whose values are the `StoreRefusalReason` names and
+/// nothing else: `reason_of` reads every detail it does not recognise as
+/// UNSPECIFIED, so the set is closed whatever arrives (D67).
+pub(crate) const STORE_REFUSAL_TOTAL: &str = "yadgar_task_store_refusal_total";
+
+/// Count one store REFUSAL under its reason. A refusal is a store that
+/// answered and said no; a store that could not answer (UNAVAILABLE,
+/// DEADLINE_EXCEEDED, INTERNAL, anything else) is a failure, not a refusal.
+fn count_refusal(code: tonic::Code, reason: StoreRefusalReason) {
+    use tonic::Code::{Aborted, FailedPrecondition, InvalidArgument, NotFound};
+    if matches!(
+        code,
+        FailedPrecondition | NotFound | InvalidArgument | Aborted
+    ) {
+        metrics::counter!(STORE_REFUSAL_TOTAL, "reason" => reason.as_str_name()).increment(1);
+    }
+}
+
 /// A `-db` failure is passed through with its CODE intact but not its message.
 ///
 /// The code is the caller's contract — `FAILED_PRECONDITION` means a refusal a
@@ -316,13 +341,26 @@ fn transition_target(
 /// keeps one value and drops the other, so an operator loses either the store's
 /// reason or the words that say what the event is, with nothing to indicate
 /// which. Verified against the JSON formatter this binary installs, not assumed.
+///
+/// **THE STORE'S REASON IS READ HERE AND GOES NO FURTHER** (yaadgaar 154,
+/// ruling (a)). `task-db` attaches a `yadgar.store` ErrorInfo naming why it
+/// refused. It goes to the log line as `reason` and to
+/// [`STORE_REFUSAL_TOTAL`], so an operator can tell a moved version from a
+/// read-only record. The caller's answer is still chosen by the CODE alone:
+/// every arm below builds a fresh `Status` from a constant, so the store's
+/// details and metadata never reach the response — that fresh status IS the
+/// strip. A status with no detail, or another domain's, reads UNSPECIFIED and
+/// is answered exactly as before.
 fn passthrough(status: Status, op: &str) -> Status {
+    let reason = reason_of(&status);
     tracing::warn!(
         op,
         code = ?status.code(),
+        reason = reason.as_str_name(),
         db_message = status.message(),
         "task-db returned an error"
     );
+    count_refusal(status.code(), reason);
     match status.code() {
         tonic::Code::NotFound => Status::not_found("no such task in this scope"),
         // THE ADVICE IS CONDITIONAL ON WHAT THE CALLER CAN OBSERVE, and it has
@@ -342,10 +380,9 @@ fn passthrough(status: Status, op: &str) -> Status {
         // re-read and learns nothing it could not learn anyway. Whether a row is
         // there is not decidable from this string.
         //
-        // `task-db`'s own refusal was fixed to the same shape in task-db#33. This
-        // is NOT that message forwarded — see the paragraph above on why the
-        // store's text never reaches a caller — it is the same defect fixed
-        // independently at the boundary that owns the words an end caller sees.
+        // These words are this boundary's own. Which of the three causes it was
+        // arrives as the store's reason, read above for the log and the counter;
+        // the caller is told none of them apart (ruling (a), ADR-0657).
         tonic::Code::FailedPrecondition => Status::failed_precondition(
             "a version mismatch, no such task in this scope, or a task you may read but not \
              modify. Re-read: if the version has moved, retry with the new one. If the read \
