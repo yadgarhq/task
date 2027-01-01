@@ -71,6 +71,10 @@ http = "1"
 sha2 = "0.11"
 thiserror = "2"
 tracing = "0.1"
+# `yadgar_task_store_refusal_total{reason}` (yaadgaar 154): the FACADE only. The
+# binary installs the exporter through `yadgar-telemetry`, which resolves the
+# same metrics 0.25, so this adds no crate to the tree.
+metrics = "0.25"
 # `TcpListenerStream`: the listener is bound BEFORE the "task listening" line
 # (src/boot.rs) and handed to the server. Already in the lock file by way of tonic.
 tokio-stream = { version = "0.1", features = ["net"] }
@@ -92,8 +96,11 @@ tokio = { version = "1", features = [
 # way `tests/assembly.rs` can assert that the gauge this service publishes
 # carries `service = "task"`. The FACADE only, and a dev-dependency now — the
 # binary installs the exporter and `yadgar-lifecycle` owns the gauge.
-metrics = "0.25"
 metrics-util = { version = "0.21", features = ["debugging"] }
+# `tests/store_refusal.rs` builds an ErrorInfo from ANOTHER domain, and reads the
+# response's details as a client would. Already in the lock file through
+# `yadgar-telemetry`'s `grpc` feature.
+tonic-types = "0.14"
 # `tests/service.rs` serves a scripted TaskDbService on loopback and points the
 # real handlers at it, so the codec, the trailers and the Status round-trip are
 # exercised rather than stubbed.
