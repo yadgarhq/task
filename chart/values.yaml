@@ -316,16 +316,18 @@ server:
 autoscaling:
   # D80: KEDA's CRD is not something every adopter has installed. `false` here
   # is the chart's own default so `helm template`/`helm install` succeed on a
-  # bare cluster; the reference deployment in yadgarhq/deploy sets this true
-  # (autoscaling.enabled=true in its values for this chart) to get the scaling
-  # behaviour described above.
+  # bare cluster; the reference deployment sets this true (`task: autoscaling:
+  # { enabled: true }` in `yadgarhq/argocd`'s `applications/yadgar.yaml`, argocd
+  # be1f7eb; `yadgarhq/deploy` set it before its retirement, ADR-0803) to get the
+  # scaling behaviour described above.
   enabled: false
 
   # THE GROUP-AND-VERSION STRING THE RENDER CHECK NAMES, recorded here beside the
   # toggle so an operator upgrade that moved the version turns the check red rather
   # than silently weakening it. Read off KEDA at the version the estate pins,
-  # `yadgarhq/deploy`'s `infra/keda.yaml` — chart `keda` from
-  # https://kedacore.github.io/charts.
+  # `yadgarhq/argocd`'s `applications/keda.yaml`, which installs the `keda`
+  # subchart of the `platform` chart. (`yadgarhq/deploy`'s `infra/keda.yaml`
+  # pinned chart `keda` from https://kedacore.github.io/charts before D4.)
   # `chart/templates/render-checks.yaml` passes the same string as a literal, because
   # the suite reads the invocation's arguments off the template;
   # `test_autoscaling.py::test_the_render_check_names_the_group_the_values_file_records`
