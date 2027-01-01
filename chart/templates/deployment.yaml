@@ -307,11 +307,19 @@ spec:
             # an `if` would leave a cleartext deployment refusing to boot.
             # `templates/render-checks.yaml` is this value's named refusal —
             # absent, non-string, outside the three, or a verifying mode the
-            # binary would refuse — so only a valid value reaches the pod. The
-            # `and` keeps the read safe on a `tls` that is not a map, which the
-            # render check refuses by name.
+            # binary would refuse — so only a valid value reaches the pod.
+            #
+            # WITH TLS OFF IT IS THE CONSTANT "off" (yaadgaar #1497 option B,
+            # ADR-1918; ADR-0975 parity with iam): the binary refuses any other
+            # mode beside a cleartext listener, so the user's value is ignored
+            # and not validated. The `and` keeps the read safe on a `tls` that
+            # is not a map, which the render check refuses by name.
             - name: LISTEN_TLS_CLIENT_AUTH
-              value: {{ and (kindIs "map" .Values.tls) .Values.tls.clientAuth | quote }}
+              {{- if and (kindIs "map" .Values.tls) .Values.tls.enabled }}
+              value: {{ .Values.tls.clientAuth | quote }}
+              {{- else }}
+              value: "off"
+              {{- end }}
             {{- if and (kindIs "map" .Values.tls) .Values.tls.enabled .Values.tls.clientCaSecret }}
             # THE AUTHORITY this listener checks a CLIENT certificate against
             # under `optional` or `required` (B-U5). A PATH, never a PEM (D80),
@@ -325,8 +333,8 @@ spec:
             # who writes `clientCaSecret: ""` to revert must not render
             # `secretName: ""` further down, which is a wrong value rather
             # than an absent one. NESTED UNDER `tls.enabled`: a cleartext
-            # listener verifies nothing, and the render check refuses a
-            # verifying mode there.
+            # listener verifies nothing, and with TLS off the mode above is
+            # the constant "off" (yaadgaar #1497).
             - name: LISTEN_TLS_CLIENT_CA_FILE
               value: /var/run/config/client-ca/ca.crt
             {{- end }}
