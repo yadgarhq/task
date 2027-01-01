@@ -1973,7 +1973,7 @@ dependencies = [
 [[package]]
 name = "yadgar-dial"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/dial.git?tag=v0.3.3#934354bbb4ddeab514abd5b38c6163b41932c57f"
+source = "git+https://github.com/yadgarhq/dial.git?tag=v0.3.7#5bbb64b4c5e12206c400c52742c0c0ebceae1450"
 dependencies = [
  "metrics",
  "rustls",
