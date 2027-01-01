@@ -556,10 +556,6 @@ def test_k1_unconditional_render_matches_the_switch(tmp_path, enabled):
 
 CLIENT_CA = {"clientCaSecret": "task-client-ca", "clientCaSecretKey": "ca.crt"}
 
-# yaadgaar #1497: with `tls.enabled` true, a `tls.clientAuth` other than
-# `required` is refused while `networkPolicy.enabled` is false. A case that
-# means to render `off` or `optional` over TLS turns the policy on.
-POLICY_ON = {"networkPolicy": {"enabled": True}}
 
 
 def without_ci_values(*arguments: str) -> subprocess.CompletedProcess[str]:
@@ -645,7 +641,7 @@ def test_client_auth_bogus_value_is_refused(tmp_path):
 def test_client_auth_off_renders_the_env_var_unconditionally(tmp_path, enabled):
     """The binary refuses an absent mode whether or not TLS is on, so the
     variable renders on both sides of `tls.enabled` (the K-1 shape)."""
-    body = {"tls": {"enabled": enabled, "clientAuth": "off"}, **POLICY_ON}
+    body = {"tls": {"enabled": enabled, "clientAuth": "off"}}
     result = render("-f", values_file(tmp_path, f"ca-off-{enabled}", body))
     assert result.returncode == 0, result.stderr
     assert deployment_env(result.stdout)["LISTEN_TLS_CLIENT_AUTH"] == "off"
@@ -654,8 +650,8 @@ def test_client_auth_off_renders_the_env_var_unconditionally(tmp_path, enabled):
 def test_the_ci_values_state_client_auth_required(tmp_path):
     """K-8 step 3: the module's own `chart/ci/values.yaml` states the key, so
     every shared gate that renders this chart offline has a value. yaadgaar
-    #1497 (ADR-1918): that value is `required`, with a client CA, so the
-    NetworkPolicy-off default render passes the #1497 refusal."""
+    #1497 (ADR-1918): that value is `required`, with a client CA, the posture
+    every adopter source states; D80's TLS-off render ignores it."""
     ci = yaml.safe_load(CI_VALUES.read_text())
     assert ci["tls"]["clientAuth"] == "required"
     assert ci["tls"]["clientCaSecret"] == "task-tls"
@@ -671,7 +667,7 @@ def test_the_ci_values_state_client_auth_required(tmp_path):
 def test_a_verifying_mode_renders_the_mode_and_the_client_ca(tmp_path, mode):
     """THE LIFT: `optional` and `required` render now, with the CA bundle the
     binary verifies a caller's certificate against."""
-    body = {"tls": {"enabled": True, "clientAuth": mode, **CLIENT_CA}, **POLICY_ON}
+    body = {"tls": {"enabled": True, "clientAuth": mode, **CLIENT_CA}}
     result = render("-f", values_file(tmp_path, f"ca-{mode}", body))
     assert result.returncode == 0, result.stderr
     assert "is not enforced yet" not in result.stderr
@@ -726,7 +722,7 @@ def test_client_ca_secret_empty_renders_no_client_ca_fields(tmp_path):
     """Convention item 4: `clientCaSecret: ""` must not render
     `secretName: ""` — the gate is on TRUTHINESS, not `hasKey`.
     """
-    body = {"tls": {"enabled": True, "clientAuth": "off", "clientCaSecret": ""}, **POLICY_ON}
+    body = {"tls": {"enabled": True, "clientAuth": "off", "clientCaSecret": ""}}
     result = render("-f", values_file(tmp_path, "ca-secret-empty", body))
     assert result.returncode == 0, result.stderr
     env = deployment_env(result.stdout)
@@ -751,7 +747,7 @@ def test_off_with_a_named_client_ca_stages_the_mount(tmp_path):
     """Staging the CA Secret ahead of the flip: `off` with a named Secret
     renders the mount and the path, so moving to `optional` or `required` is
     then a one-key change. The binary reads neither under `off` (it warns)."""
-    body = {"tls": {"enabled": True, "clientAuth": "off", **CLIENT_CA}, **POLICY_ON}
+    body = {"tls": {"enabled": True, "clientAuth": "off", **CLIENT_CA}}
     result = render("-f", values_file(tmp_path, "ca-off-staged", body))
     assert result.returncode == 0, result.stderr
     env = deployment_env(result.stdout)

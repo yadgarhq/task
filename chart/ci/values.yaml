@@ -25,9 +25,9 @@
 # tls.clientAuth (B-U5, ADR-0854, K-8 step 3): required with no default, like
 # the two switches, because the binary refuses an absent
 # `LISTEN_TLS_CLIENT_AUTH`. `"required"`, with the client CA the estate names
-# (yaadgaar #1497, ADR-1918): `templates/render-checks.yaml` refuses any other
-# mode while `networkPolicy.enabled` is false, and this file leaves the policy
-# at its `false` default. D80 then sets `tls.enabled` false, and with TLS off
+# (yaadgaar #1497, ADR-1918): the posture every adopter source states, and the
+# one a later #1497 change requires while `networkPolicy.enabled` is false
+# (this file leaves the policy at its `false` default). D80 then sets `tls.enabled` false, and with TLS off
 # the chart ignores `tls.clientAuth` and renders the constant "off"
 # (ADR-0975 parity with iam), so the same file serves both renders.
 # `task-tls` is `tls.certSecret`'s default, whose `ca.crt` is the issuer.
