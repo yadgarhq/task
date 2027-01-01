@@ -118,8 +118,8 @@ repos:
       # `chart-network-policy` asserts the fourth, that a template declares
       # `kind: NetworkPolicy`. The split is not an exemption mechanism for this
       # repository: it exists because `yadgarhq/gateway`'s ingress policy
-      # legitimately lives in `yadgarhq/deploy`, and that repository therefore
-      # references the first id only. This one references both, so its charts
+      # legitimately lived in the retired `yadgarhq/deploy`, and that repository
+      # therefore referenced the first id only. This one references both, so its charts
       # are covered whole.
       #
       # Measured on this tree at v1.22.0: chart-baseline 1 chart, 1 judged, 29
