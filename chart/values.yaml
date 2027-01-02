@@ -211,12 +211,12 @@ tag:
     # The name tag's certificate is verified against, when it is NOT
     # `tag.host`. null: verify against `tag.host`.
     domain: null
-    # WHO THIS SERVICE SAYS IT IS WHEN IT DIALS tag (ADR-0516), and the two
-    # keys inside that Secret (`tls.crt`, `tls.key` from cert-manager). null:
-    # turning `enabled` on encrypts the hop and presents no identity.
-    clientCertSecret: null
-    clientCertSecretKey: null
-    clientKeySecretKey: null
+    # NO CLIENT LEAF YET. tag serves `clientAuth: "required"` in the estate,
+    # so a live hop needs one, but the parent chart must gather
+    # `task.tag.tls.clientCertSecret` (its client-leaf tripwire and CN check)
+    # before a task release may declare the key (K-8). The binary already reads
+    # TAG_TLS_CLIENT_CERT_FILE and TAG_TLS_CLIENT_KEY_FILE; a later release adds
+    # `clientCertSecret`, `clientCertSecretKey` and `clientKeySecretKey` here.
 
 # The TRANSPORT THIS SERVICE SERVES, which is the other half of `taskDb.tls`
 # above: that one encrypts the hop this pod DIALS, this one encrypts the hop the
