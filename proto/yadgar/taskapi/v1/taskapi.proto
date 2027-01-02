@@ -366,14 +366,15 @@ message RemoveTaskResponse {}
 //
 // KEYED RETRIES (ADR-1051), once task ships it. When `idempotency.key` is
 // non-empty, EditTask, TransitionTask and RemoveTask run in this order:
-//   1. the request-only checks, which need nothing but the request;
-//   2. yadgar.task.v1.TaskDbService.LookupWrite, with a caller fingerprint
-//      derived from this request (the derivation is on
-//      yadgar.task.v1.LookupWriteRequest.caller_fingerprint);
-//   3. on a hit, the recorded outcome is returned, and the read, the rule
-//      checks and the write do not run;
-//   4. on a miss, the call takes its ordinary path, and the write carries the
-//      same caller fingerprint.
+//   (1) the request-only checks, which need nothing but the request;
+//   (2) yadgar.task.v1.TaskDbService.LookupWrite, with a caller fingerprint
+//       derived from this request (the derivation is on
+//       yadgar.task.v1.LookupWriteRequest.caller_fingerprint);
+//   (3) on a hit, the recorded outcome is returned, and the read, the rule
+//       checks and the write do not run;
+//   (4) on a miss, the call takes its ordinary path, and the write carries the
+//       same caller fingerprint.
+//
 // A same-key retry of the same request is therefore replayed even when the
 // task has since been removed, has moved out of the caller's reach, or would
 // now fail a check made on what a read returns. The same key with a different

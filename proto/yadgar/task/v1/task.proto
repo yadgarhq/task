@@ -299,6 +299,7 @@ service TaskDbService {
   // claim already uses, when either:
   //   - the claim was recorded for another write RPC than `rpc`; or
   //   - the claim stores a caller fingerprint that differs from the request's.
+  //
   // A CLAIM RECORDED FOR THE SAME `rpc` THAT STORES NO CALLER FINGERPRINT
   // REPLAYS, without a fingerprint comparison. A claim stores none when its
   // write carried none: every claim recorded before task-db's migration 8,
