@@ -1296,6 +1296,7 @@ fn a_caller_scope(setting: Option<common::InheritedSetting>) -> common::Scope {
         request_id: "request-4711".into(),
         owner_reads_own_record: setting,
         project_ids: vec![],
+        project_class: common::ScopeProjectClass::Org as i32,
     }
 }
 
@@ -1313,6 +1314,7 @@ fn a_scope_of_ids() -> common::Scope {
         request_id: "request-4711".into(),
         owner_reads_own_record: None,
         project_ids: vec![PROJECT_URN_OTHER.into(), PROJECT_URN.into()],
+        project_class: common::ScopeProjectClass::Unspecified as i32,
     }
 }
 
@@ -1439,6 +1441,14 @@ async fn a_stated_owner_reads_own_record_reaches_the_store() {
     // And having established presence, that it is the caller's setting rather
     // than a freshly minted empty one.
     assert_eq!(sent.owner_reads_own_record, Some(a_stated_setting()));
+    // Field 8 (proto v22.1.0, ADR-1818): the project class the gateway stamped
+    // reaches the store unchanged. A non-zero value, so a hop that drops the
+    // field (and leaves the zero UNSPECIFIED) fails here.
+    assert_eq!(
+        sent.project_class,
+        common::ScopeProjectClass::Org as i32,
+        "the project class the gateway stamped was erased on the hop to the store"
+    );
 }
 
 /// THE OTHER HALF, AND WITHOUT IT THE TEST ABOVE PROVES NOTHING.
