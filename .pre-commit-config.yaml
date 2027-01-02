@@ -47,7 +47,7 @@ repos:
   # v1.32.0 (C-A3 pre-pin parent gate, a ci-pr.yaml change) and v1.33.x (trivy
   # renders what it scans; D80 skips CRD schemas).
   - repo: https://github.com/yadgarhq/actions
-    rev: v1.99.4
+    rev: v1.109.0
     hooks:
       - id: gitleaks
       - id: prettier
@@ -130,6 +130,7 @@ repos:
       # check — so a half that examined nothing is red rather than green.
       - id: chart-baseline
       - id: chart-network-policy
+      - id: chart-required-defaults
 
   # LOCAL, because it is this repository's own content assertion rather than a rule
   # the estate shares. Until this hook the chart was covered by `helm lint --strict`
