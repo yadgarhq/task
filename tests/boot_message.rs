@@ -17,7 +17,9 @@ mod support;
 use std::net::TcpListener;
 use std::process::Command;
 
-use support::{cleartext_env, run_to_exit, run_to_exit_with_document, Booted, BIN, MARGIN};
+use support::{
+    cleartext_env, mountinfo, run_to_exit, run_to_exit_with_document, Booted, BIN, MARGIN,
+};
 
 /// The `Error: ` line from a refused boot, held to plain Display.
 fn refusal_line(status: std::process::ExitStatus, stderr: &str) -> String {
@@ -302,5 +304,30 @@ fn an_unparsable_rotation_interval_prints_its_parse_reason_once() {
         stderr.matches("invalid digit found in string").count(),
         1,
         "the parse reason must print exactly once: {stderr}"
+    );
+}
+
+/// THE EXIT OF A BOOT MUST NOT WAIT ON THE HOST'S DISK (yaadgaar 1556, found in
+/// recall by 1549). The overlay the rig mounts over `/etc` is flushed to its
+/// upper layer's filesystem when the namespace dies, unless it is `volatile`.
+/// On a busy CI runner that flush outlasted `BOOT_DEADLINE` and refusing boots
+/// failed after printing their `Error: ` line. The flush has no deterministic
+/// trigger here, so this holds the mount option that removes it.
+#[test]
+fn the_rigs_overlay_is_volatile_so_its_teardown_does_not_flush_the_host_disk() {
+    let table = mountinfo();
+    // The host may itself be an overlay (a container runner): take the mount
+    // on `/etc`, the fifth field, which is the rig's.
+    let line = table
+        .lines()
+        .rfind(|l| l.split(' ').nth(4) == Some("/etc") && l.contains(" - overlay overlay "))
+        .unwrap_or_else(|| panic!("no overlay mount on /etc in:\n{table}"));
+    // Older kernels show the flag as `volatile`, newer ones as `fsync=volatile`.
+    let super_options = line.rsplit(" - overlay overlay ").next().unwrap();
+    assert!(
+        super_options
+            .split(',')
+            .any(|o| o == "volatile" || o == "fsync=volatile"),
+        "the overlay must be mounted `volatile`: {super_options}"
     );
 }
