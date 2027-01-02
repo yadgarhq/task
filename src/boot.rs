@@ -17,7 +17,7 @@
 
 use std::net::SocketAddr;
 
-use tonic::transport::{Channel, Server};
+use tonic::transport::Server;
 use yadgar_lifecycle::{drain_within, shutdown, Drain, DRAIN_BUDGET};
 use yadgar_task::pb::yadgar::taskapi::v1::task_service_server::TaskServiceServer;
 use yadgar_task::rotate::{self, Inputs, Schedule};
@@ -76,8 +76,7 @@ async fn bind(addr: SocketAddr) -> Result<tokio::net::TcpListener, String> {
 pub async fn serve_until_drained(
     mut server: Server,
     tls: Option<ServerTls>,
-    channel: Channel,
-    ceiling: std::time::Duration,
+    task: Task,
     watch_inputs: Inputs,
     schedule: Schedule,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -132,7 +131,7 @@ pub async fn serve_until_drained(
     let (ask_to_stop, stop_requested) = tokio::sync::oneshot::channel();
     let serving = tokio::spawn(
         server
-            .add_service(TaskServiceServer::new(Task::new(channel, ceiling)))
+            .add_service(TaskServiceServer::new(task))
             .serve_with_incoming_shutdown(
                 tokio_stream::wrappers::TcpListenerStream::new(listener),
                 async {

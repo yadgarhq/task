@@ -13,6 +13,7 @@ use yadgar_telemetry::observe::{Call, Outcome};
 use yadgar_telemetry::pb::yadgar::telemetry::v1::Kind;
 
 use super::keyed::{self, Lookup};
+use super::tags::distinct;
 use super::{edit_target, passthrough, tel_scope, transition_target, version_refused, Task};
 use crate::pb::yadgar::task::v1 as db;
 use crate::pb::yadgar::taskapi::v1 as api;
@@ -45,6 +46,17 @@ impl TaskService for Task {
                 }
                 rules::title_fits(&req.title).map_err(Status::invalid_argument)?;
 
+                // THE NAMES BECOME IDS before the store is called (ADR-1796):
+                // see `tags`. A failure here writes nothing.
+                let tag_ids = self
+                    .resolve(
+                        deadline,
+                        req.scope.clone(),
+                        req.idempotency.as_ref(),
+                        req.tags,
+                    )
+                    .await?;
+
                 let created = deadline
                     .call(
                         self.ceiling,
@@ -55,7 +67,10 @@ impl TaskService for Task {
                                 title: req.title,
                                 body: req.body,
                                 status: db::TaskStatus::Open as i32,
-                                tags: req.tags,
+                                // Names are never stored; `Task.tags` holds
+                                // only the legacy strings of older tasks.
+                                tags: vec![],
+                                tag_ids,
                                 links: req.links,
                                 ..Default::default()
                             }),
@@ -119,7 +134,7 @@ impl TaskService for Task {
                     .call(
                         self.ceiling,
                         tonic::Request::new(db::GetTaskRequest {
-                            scope: req.scope,
+                            scope: req.scope.clone(),
                             key: Some(key),
                         }),
                         |r| {
@@ -131,12 +146,17 @@ impl TaskService for Task {
                     .map_err(|e| passthrough(e, "read"))?
                     .into_inner();
 
-                // No tag call in this release (yaadgaar #1097 stage 3 adds the
-                // BatchGetTags that fills these), so no rows and no warning.
+                // The ids, named; fails open (see `tags`).
+                let ids = got
+                    .task
+                    .as_ref()
+                    .map(|t| distinct(&t.tag_ids))
+                    .unwrap_or_default();
+                let named = self.name(deadline, req.scope, ids).await;
                 let response = api::ReadTaskResponse {
                     task: got.task,
-                    tag_rows: vec![],
-                    warnings: vec![],
+                    tag_rows: named.tag_rows,
+                    warnings: named.warnings,
                 };
                 Ok(response)
             },
@@ -169,23 +189,20 @@ impl TaskService for Task {
 
         call.run(
             async move {
-                // Tag NAMES need tag's ExpandTags, which this release does not
-                // call (yaadgaar #1097 stage 3). An unfiltered page would look
-                // like an answer, so refuse as stage 3 does with no tag host.
-                if !req.require_tags.is_empty() {
-                    return Err(Status::unavailable(
-                        "require_tags needs the tag service, which this task release does not call",
-                    ));
-                }
+                // Tag NAMES become id sets before the store is called (see
+                // `tags`); a failure here asks the store for nothing.
+                let require_tags = self
+                    .expand(deadline, req.scope.clone(), req.require_tags)
+                    .await?;
                 let found = deadline
                     .call(
                         self.ceiling,
                         tonic::Request::new(db::ListTasksRequest {
-                            scope: req.scope,
+                            scope: req.scope.clone(),
                             statuses: req.statuses,
                             page_size: req.page_size,
                             page_token: req.page_token,
-                            require_tags: vec![],
+                            require_tags,
                         }),
                         |r| {
                             let mut db = self.db.clone();
@@ -196,12 +213,14 @@ impl TaskService for Task {
                     .map_err(|e| passthrough(e, "find"))?
                     .into_inner();
 
+                // The page's ids, named once across every task; fails open.
+                let ids = distinct(found.tasks.iter().flat_map(|t| &t.tag_ids));
+                let named = self.name(deadline, req.scope, ids).await;
                 let response = api::FindTasksResponse {
                     tasks: found.tasks,
                     next_page_token: found.next_page_token,
-                    // As on ReadTask: no tag call in this release.
-                    tag_rows: vec![],
-                    warnings: vec![],
+                    tag_rows: named.tag_rows,
+                    warnings: named.warnings,
                 };
                 Ok(response)
             },

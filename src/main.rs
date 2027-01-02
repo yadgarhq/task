@@ -60,6 +60,8 @@
 
 use yadgar_task::rotate;
 use yadgar_task::serve;
+use yadgar_task::service::Task;
+use yadgar_task::tag_hop::TagHop;
 use yadgar_task::upstream::{self, UpstreamTls, TASK_DB};
 
 /// Boot steps that would not fit here: see the module's own note on why a
@@ -213,6 +215,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // refuses the boot naming the variable and `taskDb.requestTimeoutSeconds`.
     let request_timeout = upstream::request_timeout_from_env().map_err(|e| e.to_string())?;
 
+    // THE TAG HOP (D51; yaadgaar #1097 stage 3), read before the watch set so
+    // it holds the hop's TLS files as they were read. `None` is ADR-1851 step
+    // 1: no `tag.host` yet, so calls that need tag answer UNAVAILABLE.
+    let tag_hop = TagHop::from_env()?;
+
     // STEP 2A OF THE ROTATION-KNOB CUT-OVER (ADR-0569, ADR-0570). The document
     // `yadgarhq/config` renders into the `shared` ConfigMap, mounted at
     // `/etc/yadgar/config/shared/shared.yaml`. There is no compiled-in default
@@ -241,7 +248,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // test spawned this binary then, so deleting either compiled and passed
     // everything. The list lives in `rotate::watch_set` now and
     // `tests/assembly.rs` calls it.
-    let watch_inputs = rotate::watch_set(tls.as_ref(), db_tls.as_ref(), &config);
+    let watch_inputs = rotate::watch_set(
+        tls.as_ref(),
+        db_tls.as_ref(),
+        tag_hop.as_ref().and_then(TagHop::tls),
+        &config,
+    );
 
     // READ FROM THE SAME DOCUMENT THE WATCH SET JUST JOINED, whether or not any
     // TLS is configured. A value the document names and this binary cannot use
@@ -266,15 +278,11 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         "connected to task-db"
     );
 
-    boot::serve_until_drained(
-        server,
-        tls,
-        channel,
-        request_timeout,
-        watch_inputs,
-        schedule,
-    )
-    .await
+    let task = TagHop::attach(tag_hop, Task::new(channel, request_timeout))
+        .await
+        .map_err(|e| refusal(&e))?;
+
+    boot::serve_until_drained(server, tls, task, watch_inputs, schedule).await
 }
 
 #[cfg(test)]

@@ -13,6 +13,7 @@ pub mod rotate;
 pub mod rules;
 pub mod serve;
 pub mod service;
+pub mod tag_hop;
 pub mod upstream;
 pub mod writes;
 
@@ -28,12 +29,21 @@ pub mod pb {
         }
         /// `task.proto` and `taskapi.proto` import `tag.proto` (proto
         /// v23.0.0, yaadgaar #1097), so the generated code names this
-        /// package. This release makes no tag call; stage 3 adds the client.
+        /// package: the `Tag`, `ResolvedTag` and `TagIdSet` messages.
         /// The same allow as `task::v1` below, for the same reason.
         pub mod tag {
             #[allow(clippy::doc_lazy_continuation)]
             pub mod v1 {
                 tonic::include_proto!("yadgar.tag.v1");
+            }
+        }
+        /// The tag module's public API, which this service dials (ResolveTags,
+        /// BatchGetTags, ExpandTags; yaadgaar #1097 stage 3). The same allow
+        /// as `task::v1` below, for the same reason.
+        pub mod tagapi {
+            #[allow(clippy::doc_lazy_continuation)]
+            pub mod v1 {
+                tonic::include_proto!("yadgar.tagapi.v1");
             }
         }
         pub mod task {

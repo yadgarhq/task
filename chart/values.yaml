@@ -168,6 +168,56 @@ taskDb:
     # travels with them.
     clientKeySecretKey: tls.key
 
+# THE tag HOP (D51; yaadgaar #1097 stage 3). task resolves a create's tag names
+# with ResolveTags, names a read's tag ids with BatchGetTags, and expands
+# `require_tags` with ExpandTags.
+#
+# `host` AND `port` HAVE NO DEFAULT, AND ARE NOT YET REQUIRED (ADR-1851 step
+# 1), as memory's `queue` hop. The parent chart sets them in step 2, and a later
+# task release makes `host` required (step 3). The whole `TAG_*` block renders
+# only when `host` is set: `tag` and 50052 in a deployment that runs tag. Unset,
+# task boots with no tag hop: a create with tag names and a find with
+# `require_tags` answer UNAVAILABLE, and a read carries the warning
+# `TAG_NAMES_UNAVAILABLE: UNAVAILABLE`. Set, the binary requires every other
+# `TAG_*` value (ADR-0569). tag's own `networkPolicy.clients` admits `task`.
+#
+# THE SCHEMA LEAVES ARE UNTYPED (ADR-0847), as every leaf here; while
+# `host` is set, `templates/render-checks.yaml` refuses a `port` outside
+# 1..=65535, a `requestTimeoutSeconds` outside 15..=59 and an `enabled` that is
+# not a bool.
+tag:
+  # The tag Service's name, e.g. `tag`. null: no tag hop.
+  host: null
+  # The port tag serves on, e.g. 50052. Required whenever `host` is set.
+  port: null
+  # A CEILING on each tag call (ADR-1019), in whole seconds, 15..=59. 15
+  # because this hop sits strictly between the gateway's 16 for its hop to
+  # task and tag's own 14 to tag-db (ADR-1006: timeouts shrink inward).
+  requestTimeoutSeconds: 15
+  # The TRANSPORT to tag, the same shape as `taskDb.tls`.
+  tls:
+    # NO DEFAULT, AND NOT YET REQUIRED (ADR-0845, ADR-1851 step 1). With
+    # `host` set and this null, the chart renders `TAG_TLS_ENABLED=0`; the
+    # parent chart states it in step 2.
+    enabled: null
+    # EVERY KEY BELOW SHIPS NO DEFAULT (ADR-1140: a new gated key adds no
+    # baseline line). The templates refuse each one by name where it is read.
+    #
+    # The Secret holding the authority that signed tag's serving certificate,
+    # and the key inside it (cert-manager calls it `ca.crt`). Both required
+    # whenever `enabled` is true.
+    caSecret: null
+    caSecretKey: null
+    # The name tag's certificate is verified against, when it is NOT
+    # `tag.host`. null: verify against `tag.host`.
+    domain: null
+    # NO CLIENT LEAF YET. tag serves `clientAuth: "required"` in the estate,
+    # so a live hop needs one, but the parent chart must gather
+    # `task.tag.tls.clientCertSecret` (its client-leaf tripwire and CN check)
+    # before a task release may declare the key (K-8). The binary already reads
+    # TAG_TLS_CLIENT_CERT_FILE and TAG_TLS_CLIENT_KEY_FILE; a later release adds
+    # `clientCertSecret`, `clientCertSecretKey` and `clientKeySecretKey` here.
+
 # The TRANSPORT THIS SERVICE SERVES, which is the other half of `taskDb.tls`
 # above: that one encrypts the hop this pod DIALS, this one encrypts the hop the
 # gateway dials to reach this pod. Both halves have to exist before either is

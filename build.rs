@@ -34,7 +34,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     tonic_prost_build::configure()
         // BOTH: this service SERVES TaskService and is a CLIENT of
-        // TaskDbService. The twin split means the logic tier always needs the
+        // TaskDbService (and of tagapi's TagService, yaadgaar #1097). The twin split means the logic tier always needs the
         // client half.
         .build_server(true)
         .build_client(true)
@@ -45,6 +45,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &[
                 "proto/yadgar/common/v1/common.proto",
                 "proto/yadgar/tag/v1/tag.proto",
+                "proto/yadgar/tagapi/v1/tagapi.proto",
                 "proto/yadgar/task/v1/task.proto",
                 "proto/yadgar/taskapi/v1/taskapi.proto",
             ],

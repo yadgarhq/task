@@ -1,0 +1,165 @@
+// The tag module's PUBLIC API (D4, D51). Writers call ResolveTags on their own
+// write path. The gateway calls the curation RPCs from /admin routes only; they
+// are never MCP tools (D73, ADR-0492). This service does not decide who is an
+// administrator: the gateway does (iam.proto states why). It does decide which
+// WORKLOAD may curate: see THE CURATION CALLER below.
+//
+// WHY `tagapi` AND NOT `tag`: the storage contract, TagDbService, took
+// `yadgar.tag.v1` first and is tagged, so moving it would be a wire break.
+// The rule on taskapi.proto (logic in `<module>/v1`, storage in
+// `<module>db/v1`) cannot apply, so the logic API takes this package, as
+// taskapi does. The request and response types are separate from tag/v1's
+// because `buf lint` refuses to share them between two RPCs; the entity
+// messages Tag, ResolvedTag and TagExpansion are shared.
+//
+// A RECORD STORES TAG IDS (ADR-1796): a writer stores ResolvedTag.id, a reader
+// shows names with BatchGetTags, and a filter by name uses ExpandTags.
+//
+// tag forwards BatchGetTags, ExpandTags, ListTags and the three curation RPCs
+// to tag-db, and returns its answer or status unchanged, reason tokens
+// included. tag adds the refusals listed on the messages below. When tag-db
+// cannot be reached, tag answers UNAVAILABLE.
+// On every RPC, a call whose caller's deadline (grpc-timeout) has passed
+// answers DEADLINE_EXCEEDED or CANCELLED (ADR-1019).
+//
+// THE CURATION CALLER (ADR-1809, yaadgaar 1108). PromoteTag, AliasTag and
+// RetireTag admit a call only when the verified client certificate's common
+// name is the gateway's own leaf, `gateway-caller`, compared exactly. Every
+// other caller is PERMISSION_DENIED before tag-db is called: another module's
+// leaf (`memory-caller`, `seeder-caller`, ...), and a call with no verified
+// client certificate. mTLS alone cannot tell the gateway apart, because every
+// module's leaf verifies against the same internal CA. The refusal is a
+// wiring fault, not an administrator decision; the gateway still decides who
+// is an administrator. tag should serve with `tls.clientAuth: required`.
+// With `off` no call carries a verified leaf, and every curation call is
+// refused. With `optional` a call that presents no certificate is refused;
+// a presented leaf is still verified, so the gateway's is admitted.
+// ResolveTags, BatchGetTags, ExpandTags and ListTags do not check the
+// caller.
+syntax = "proto3";
+
+package yadgar.tagapi.v1;
+
+import "yadgar/common/v1/common.proto";
+import "yadgar/tag/v1/tag.proto";
+
+message ResolveTagsRequest {
+  // Required when reject_unknown is false (ADR-1643): a writing call with an
+  // empty key is INVALID_ARGUMENT. A read-only call (reject_unknown = true)
+  // may omit it (ADR-1795). A writer passes the key of the write it is
+  // resolving for, prefixed with its module name and a colon ("memory:k1"),
+  // so a retried write never counts twice. The prefix keeps two modules
+  // apart: D9 scopes a key to its owning module's store, so a client may
+  // legally send "k1" to memory and to task with different tags, and both
+  // reach the one tag-db claim table under the same scope.
+  yadgar.common.v1.Idempotency idempotency = 1;
+  yadgar.common.v1.Scope scope = 2;
+  // As submitted. At most 32 entries, counted before duplicates collapse;
+  // more is INVALID_ARGUMENT. Each is normalised (NFC, trim, lowercase) and
+  // checked against the charset [a-z0-9.:-] and 64 characters; an empty or
+  // invalid name refuses the whole request INVALID_ARGUMENT, naming it.
+  repeated string tags = 3;
+  // false (the zero value): an unknown tag is inserted PROPOSED.
+  // true: a read-only check. Unknown tags are refused INVALID_ARGUMENT and
+  // nothing is written or counted.
+  bool reject_unknown = 4;
+}
+message ResolveTagsResponse {
+  // One per distinct normalised tag, in first-occurrence order. Each carries
+  // the id the writer stores (ADR-1796).
+  repeated yadgar.tag.v1.ResolvedTag tags = 1;
+}
+
+// For readers (ADR-1796): show names for stored ids. Forwarded to tag-db
+// unchanged; the limits and the response are as on tag/v1.
+message BatchGetTagsRequest {
+  yadgar.common.v1.Scope scope = 1;
+  repeated string ids = 2;
+}
+message BatchGetTagsResponse {
+  repeated yadgar.tag.v1.Tag tags = 1;
+  repeated string unknown_ids = 2;
+}
+
+// For filters (ADR-1799): names as submitted; tag normalises them (an invalid
+// name is INVALID_ARGUMENT) and forwards. The limits and the response are as
+// on tag/v1.
+message ExpandTagsRequest {
+  yadgar.common.v1.Scope scope = 1;
+  repeated string tags = 2;
+}
+message ExpandTagsResponse {
+  repeated yadgar.tag.v1.TagExpansion expansions = 1;
+}
+
+message ListTagsRequest {
+  yadgar.common.v1.Scope scope = 1;
+  optional yadgar.tag.v1.TagStatus status = 2;
+  int32 page_size = 3; // 0 -> 50; above 500 -> 500
+  string page_token = 4;
+}
+message ListTagsResponse {
+  repeated yadgar.tag.v1.Tag tags = 1;
+  string next_page_token = 2;
+}
+
+message PromoteTagRequest {
+  yadgar.common.v1.Idempotency idempotency = 1;
+  yadgar.common.v1.Scope scope = 2;
+  string id = 3;
+  uint64 expect_version = 4;
+}
+message PromoteTagResponse {
+  yadgar.common.v1.Meta meta = 1;
+}
+
+// The curation rules (tag.proto states them too, ADR-1621):
+//   - A caller that is not `gateway-caller`: PERMISSION_DENIED, from tag,
+//     before tag-db (THE CURATION CALLER, file header).
+//   - id or canonical_urn not found: NOT_FOUND, message "UNKNOWN_TAG: ...".
+//   - expect_version mismatch: FAILED_PRECONDITION, message
+//     "VERSION_MISMATCH: ...".
+//   - The same idempotency key with a different payload, or a key already
+//     used for another RPC: INVALID_ARGUMENT.
+//   - AliasTag: canonical_urn == id is INVALID_ARGUMENT; a target that is
+//     not CANONICAL, a source that another alias points at, a reserved
+//     source, or a source that is itself an ALIAS is FAILED_PRECONDITION.
+//     An alias never points at an alias.
+//   - RetireTag: a reserved tag, one an alias points at, or an ALIAS or
+//     RETIRED row is FAILED_PRECONDITION.
+//   - PromoteTag on an ALIAS clears canonical_urn (the reversal D51 needs);
+//     on a CANONICAL tag at the right version it succeeds and changes
+//     nothing, version included.
+//   - ListTags: page_size 0 means 50; above 500 means 500.
+message AliasTagRequest {
+  yadgar.common.v1.Idempotency idempotency = 1;
+  yadgar.common.v1.Scope scope = 2;
+  string id = 3;
+  string canonical_urn = 4;
+  uint64 expect_version = 5;
+}
+message AliasTagResponse {
+  yadgar.common.v1.Meta meta = 1;
+}
+
+message RetireTagRequest {
+  yadgar.common.v1.Idempotency idempotency = 1;
+  yadgar.common.v1.Scope scope = 2;
+  string id = 3;
+  uint64 expect_version = 4;
+}
+message RetireTagResponse {
+  yadgar.common.v1.Meta meta = 1;
+}
+
+service TagService {
+  rpc ResolveTags(ResolveTagsRequest) returns (ResolveTagsResponse);
+  rpc BatchGetTags(BatchGetTagsRequest) returns (BatchGetTagsResponse);
+  rpc ExpandTags(ExpandTagsRequest) returns (ExpandTagsResponse);
+  rpc ListTags(ListTagsRequest) returns (ListTagsResponse);
+  // The three curation RPCs: `gateway-caller` only, PERMISSION_DENIED for
+  // any other caller before tag-db (THE CURATION CALLER, file header).
+  rpc PromoteTag(PromoteTagRequest) returns (PromoteTagResponse);
+  rpc AliasTag(AliasTagRequest) returns (AliasTagResponse);
+  rpc RetireTag(RetireTagRequest) returns (RetireTagResponse);
+}

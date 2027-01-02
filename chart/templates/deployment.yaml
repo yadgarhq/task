@@ -199,6 +199,31 @@ spec:
             # (ADR-1006: below the gateway's 16 for this hop).
             - name: TASK_DB_REQUEST_TIMEOUT_SECONDS
               value: {{ .Values.taskDb.requestTimeoutSeconds | quote }}
+            {{- if (and (kindIs "map" .Values.tag) .Values.tag.host) }}
+            # THE tag HOP (D51; yaadgaar #1097 stage 3). Rendered only when
+            # `tag.host` is set (ADR-1851 step 1); once TAG_HOST is set the
+            # binary requires every other TAG_* value (ADR-0569). As memory's
+            # `queue` hop.
+            - name: TAG_HOST
+              value: {{ .Values.tag.host | quote }}
+            - name: TAG_PORT
+              value: {{ required "tag.port is the port tag serves on and must be set whenever tag.host is; see the chart's values.yaml" .Values.tag.port | int64 | quote }}
+            - name: TAG_REQUEST_TIMEOUT_SECONDS
+              value: {{ .Values.tag.requestTimeoutSeconds | quote }}
+            # TAG_TLS_ENABLED with TAG_HOST, always: the binary refuses its
+            # absence (ADR-0845). `tag.tls.enabled` unset renders "0" until a
+            # later release makes it required (ADR-1851).
+            - name: TAG_TLS_ENABLED
+              value: {{ ternary "1" "0" (not (not (and (kindIs "map" .Values.tag) .Values.tag.host (kindIs "map" .Values.tag.tls) .Values.tag.tls.enabled))) | quote }}
+            {{- if (and (kindIs "map" .Values.tag) .Values.tag.host (kindIs "map" .Values.tag.tls) .Values.tag.tls.enabled) }}
+            - name: TAG_TLS_CA_FILE
+              value: /var/run/config/tag-ca/ca.pem
+            {{- end }}
+            {{- if and (and (kindIs "map" .Values.tag) .Values.tag.host) (kindIs "map" .Values.tag.tls) .Values.tag.tls.domain }}
+            - name: TAG_TLS_DOMAIN
+              value: {{ .Values.tag.tls.domain | quote }}
+            {{- end }}
+            {{- end }}
             # STATED HERE BECAUSE THE BINARY NO LONGER CARRIES A DEFAULT
             # (ADR-0569). Both used to fall back to a compiled-in value when
             # unset; that fallback is gone, so a value it renders nowhere is a
@@ -513,6 +538,12 @@ spec:
               mountPath: /var/run/config/task-db-ca
               readOnly: true
             {{- end }}
+            {{- if (and (kindIs "map" .Values.tag) .Values.tag.host (kindIs "map" .Values.tag.tls) .Values.tag.tls.enabled) }}
+            # A DIRECTORY MOUNT, never subPath, as `task-db-ca` above.
+            - name: tag-ca
+              mountPath: /var/run/config/tag-ca
+              readOnly: true
+            {{- end }}
             {{- if and (kindIs "map" .Values.taskDb.tls) .Values.taskDb.tls.enabled .Values.taskDb.tls.clientCertSecret }}
             # A DIRECTORY MOUNT, never subPath — and here the rule is at its most
             # expensive to break. A subPath mount is a one-time copy kubelet
@@ -593,6 +624,18 @@ spec:
                 path: client.crt
               - key: {{ required "taskDb.tls.clientKeySecretKey names the key inside taskDb.tls.clientCertSecret that holds the client private key and must be set whenever taskDb.tls.clientCertSecret is; see the chart's values.yaml" .Values.taskDb.tls.clientKeySecretKey | quote }}
                 path: client.key
+        {{- end }}
+        {{- if (and (kindIs "map" .Values.tag) .Values.tag.host (kindIs "map" .Values.tag.tls) .Values.tag.tls.enabled) }}
+        # The same shape as `task-db-ca` above: one key, renamed to the
+        # `ca.pem` TAG_TLS_CA_FILE names, optional so the binary's refusal
+        # names the missing path.
+        - name: tag-ca
+          secret:
+            secretName: {{ required "tag.tls.caSecret holds the CA bundle tag is verified against and must be set whenever tag.tls.enabled is; see the chart's values.yaml" .Values.tag.tls.caSecret }}
+            optional: true
+            items:
+              - key: {{ required "tag.tls.caSecretKey names the key inside tag.tls.caSecret that holds the CA bundle and must be set whenever tag.tls.enabled is; see the chart's values.yaml" .Values.tag.tls.caSecretKey | quote }}
+                path: ca.pem
         {{- end }}
         {{- if and (kindIs "map" .Values.tls) .Values.tls.enabled }}
         - name: serving-cert

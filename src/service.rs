@@ -35,6 +35,11 @@ mod tests;
 /// replays. A child for the same reason `handlers` is one.
 mod keyed;
 
+/// The tag flow (yaadgaar #1097 stage 3): resolve on a create, name on a read,
+/// expand on a filter. A child for the same reason `handlers` is one.
+mod tags;
+pub use tags::TAG_NAMES_UNAVAILABLE;
+
 /// KNOWN LIMITATION, recorded rather than hidden: an error path returns via `?`,
 /// which drops the `Call`, and a dropped call records `UNRECORDED` rather than the
 /// real gRPC status. So failures are counted but not yet classified.
@@ -66,6 +71,8 @@ pub struct Task {
     /// CEILING on every `-db` call. The effective bound is the smaller of this
     /// and what the caller's own deadline has left.
     ceiling: std::time::Duration,
+    /// The `tag` hop, `None` while `tag.host` is unset (ADR-1851 step 1).
+    tag: Option<tags::TagHop>,
 }
 
 impl Task {
@@ -73,6 +80,21 @@ impl Task {
         Self {
             db: TaskDbServiceClient::new(channel),
             ceiling,
+            tag: None,
+        }
+    }
+
+    /// `Task` with the `tag` hop (D51): ResolveTags on a tagged create,
+    /// BatchGetTags on a read, ExpandTags on a tag filter. `ceiling` bounds
+    /// each tag call as `ceiling` in [`Task::new`] bounds each `-db` call.
+    pub fn with_tag(
+        self,
+        channel: tonic::transport::Channel,
+        ceiling: std::time::Duration,
+    ) -> Self {
+        Self {
+            tag: Some(tags::TagHop::new(channel, ceiling)),
+            ..self
         }
     }
 
