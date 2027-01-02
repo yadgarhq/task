@@ -86,8 +86,10 @@ fn the_tls_refusal_names_the_tag_chart_key() {
     let error = UpstreamTls::from_lookup(TAG, lookup(&[])).unwrap_err();
     assert!(matches!(error, TlsConfigError::EnabledNotBoolean(TAG, _)));
     let message = error.to_string();
-    assert!(message.contains("tag.tls.enabled"), "{message}");
-    assert!(!message.contains("taskDb"), "{message}");
+    // No message in the assertion text: CodeQL reads the refusal as carrying
+    // configuration values (rust/cleartext-logging).
+    assert!(message.contains("tag.tls.enabled"));
+    assert!(!message.contains("taskDb"));
 }
 
 /// With TLS on, the hop carries the CA path the chart mounts.
