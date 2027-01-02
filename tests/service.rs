@@ -618,7 +618,9 @@ async fn a_created_task_carries_the_content_the_caller_sent_and_the_identity_the
             scope: None,
             title: "a title".into(),
             body: "a body".into(),
-            tags: vec!["one".into(), "two".into()],
+            // No names: this wiring has no tag hop, and names need one. The
+            // tag flow is asserted in `tests/tag_write_read.rs`.
+            tags: vec![],
             links: vec!["yadgar:adr:0004".into()],
         }))
         .await
@@ -634,7 +636,7 @@ async fn a_created_task_carries_the_content_the_caller_sent_and_the_identity_the
     let task = sent.task.expect("a create carries a task");
     assert_eq!(task.title, "a title");
     assert_eq!(task.body, "a body");
-    assert_eq!(task.tags, vec!["one".to_string(), "two".to_string()]);
+    assert!(task.tags.is_empty() && task.tag_ids.is_empty());
     assert_eq!(task.links, vec!["yadgar:adr:0004".to_string()]);
     // A new task starts OPEN, and the caller has no say in it.
     assert_eq!(task.status, db::TaskStatus::Open as i32);
@@ -729,12 +731,12 @@ async fn a_read_by_id_reaches_the_store_as_an_id() {
 // ---------------------------------------------------------------------------
 
 /// `FindTasksRequest.require_tags` (proto v23.0.0) is a filter by tag NAME,
-/// and expanding names needs the tag service, which this release does not
-/// call (yaadgaar #1097 stage 3 adds it). Answering the page unfiltered would
-/// be a wrong answer that looks right, so the find is refused UNAVAILABLE, as
-/// stage 3 answers when `tag.host` is unset, and the store is not touched.
+/// and expanding names needs the tag service. This wiring has no tag hop (no
+/// `tag.host`, ADR-1851 step 1). Answering the page unfiltered would be a wrong
+/// answer that looks right, so the find is refused UNAVAILABLE and the store
+/// is not touched. The expansion itself is asserted in `tests/tag_filter.rs`.
 #[tokio::test]
-async fn a_find_by_tag_name_is_unavailable_until_task_calls_tag() {
+async fn a_find_by_tag_name_is_unavailable_without_a_tag_host() {
     let (svc, seen) = wire(MockDb::default()).await;
 
     let status = svc
@@ -743,7 +745,7 @@ async fn a_find_by_tag_name_is_unavailable_until_task_calls_tag() {
             ..Default::default()
         }))
         .await
-        .expect_err("a tag filter this release cannot expand");
+        .expect_err("a tag filter this wiring cannot expand");
 
     assert_eq!(status.code(), Code::Unavailable, "{status:?}");
     assert!(status.message().contains("require_tags"), "{status:?}");

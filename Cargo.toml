@@ -101,6 +101,12 @@ metrics-util = { version = "0.21", features = ["debugging"] }
 # response's details as a client would. Already in the lock file through
 # `yadgar-telemetry`'s `grpc` feature.
 tonic-types = "0.14"
+# THE D51 CONTRACT HELPER (tag S7): `Stub`, an in-process TagService running
+# tag's real logic tier over an in-memory store. Pinned by a published tag of
+# yadgarhq/tag (ADR-0526), as memory and wiki pin it. A DEV-dependency only:
+# the binary dials `tag` over the wire with its own generated client
+# (yaadgaar #1097 stage 3), so this crate never reaches the release build.
+yadgar-tag-contract = { git = "https://github.com/yadgarhq/tag.git", tag = "v0.2.13" }
 # `tests/service.rs` serves a scripted TaskDbService on loopback and points the
 # real handlers at it, so the codec, the trailers and the Status round-trip are
 # exercised rather than stubbed.

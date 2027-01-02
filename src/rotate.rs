@@ -119,10 +119,15 @@ impl Material for UpstreamTls {
 /// first polls would put the rest of boot inside a window where a kubelet swap
 /// quietly becomes the baseline, and the real rotation would never be noticed.
 // ADR-0523-LIBRARY-WATCHED: yadgar_lifecycle::serve_tls::ServerTls
+///
+/// **THE TAG HOP'S MATERIAL IS THE THIRD ARGUMENT** (yaadgaar #1097 stage 3):
+/// its CA bundle and client identity, read the same way as `task-db`'s and
+/// `None` while `tag.host` is unset or the hop is cleartext.
 pub fn watch_set(
     listener: Option<&ServerTls>,
     upstream: Option<&UpstreamTls>,
+    tag: Option<&UpstreamTls>,
     config: &Configuration,
 ) -> Inputs {
-    Inputs::of(SERVICE, &[&listener, &upstream, config])
+    Inputs::of(SERVICE, &[&listener, &upstream, &tag, config])
 }

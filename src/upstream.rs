@@ -83,9 +83,23 @@ use yadgar_dial::{BalanceError, RequestTimeoutError, TlsOptions};
 ///
 /// Built from a PREFIX rather than written out five times, so the naming stays
 /// mechanical: `<PREFIX>_TLS_ENABLED`, `<PREFIX>_TLS_CA_FILE`, `<PREFIX>_TLS_DOMAIN`,
-/// `<PREFIX>_TLS_CLIENT_CERT_FILE` and `<PREFIX>_TLS_CLIENT_KEY_FILE`. This service has one upstream, `TASK_DB`; the gateway
-/// has two, and uses the identical shape for both.
+/// `<PREFIX>_TLS_CLIENT_CERT_FILE` and `<PREFIX>_TLS_CLIENT_KEY_FILE`. This service has two upstreams, [`TASK_DB`] and
+/// [`TAG`], and uses the identical shape for both.
 pub const TASK_DB: &str = "TASK_DB";
+
+/// The prefix of the `tag` hop's variables (D51; yaadgaar #1097 stage 3). The
+/// hop is optional until `tag.host` is set (ADR-1851 step 1): see
+/// [`crate::tag_hop`].
+pub const TAG: &str = "TAG";
+
+/// The chart key a prefix's `*_TLS_ENABLED` renders from, for the refusal
+/// naming it.
+fn tls_enabled_chart_key(prefix: &str) -> &'static str {
+    match prefix {
+        TAG => "tag.tls.enabled",
+        _ => "taskDb.tls.enabled",
+    }
+}
 
 /// What a deployment got wrong about the transport, before anything is dialled.
 #[derive(Debug, thiserror::Error)]
@@ -95,7 +109,8 @@ pub enum TlsConfigError {
          compiled-in default, so this service cannot guess whether to dial over TLS: leaving \
          it unset or empty is refused exactly like any other value outside the two it accepts. \
          Write \"1\" to dial over TLS or \"0\" to dial in cleartext. The chart renders this \
-         from `taskDb.tls.enabled`."
+         from `{chart_key}`.",
+        chart_key = tls_enabled_chart_key(.0)
     )]
     EnabledNotBoolean(&'static str, String),
 
@@ -362,6 +377,26 @@ pub fn request_timeout_from_lookup(
 /// [`request_timeout_from_lookup`] over the process environment.
 pub fn request_timeout_from_env() -> Result<Duration, RequestTimeoutError> {
     request_timeout_from_lookup(|key| std::env::var(key).ok())
+}
+
+/// The environment variable that bounds one request to `tag` (ADR-0925 Q-C1).
+/// A CEILING (ADR-1019), as on the `task-db` hop.
+pub const TAG_REQUEST_TIMEOUT: &str = "TAG_REQUEST_TIMEOUT_SECONDS";
+
+/// The chart key that renders [`TAG_REQUEST_TIMEOUT`].
+pub const TAG_REQUEST_TIMEOUT_CHART_KEY: &str = "tag.requestTimeoutSeconds";
+
+/// The request timeout for the `tag` hop, read through `lookup`, with the same
+/// refusals as [`request_timeout_from_lookup`] and NO compiled-in default
+/// (ADR-0569). The chart's 15 lives in `chart/values.yaml`.
+pub fn tag_request_timeout_from_lookup(
+    lookup: impl Fn(&str) -> Option<String>,
+) -> Result<Duration, RequestTimeoutError> {
+    yadgar_dial::request_timeout_from_lookup(
+        lookup,
+        TAG_REQUEST_TIMEOUT,
+        TAG_REQUEST_TIMEOUT_CHART_KEY,
+    )
 }
 
 #[cfg(test)]

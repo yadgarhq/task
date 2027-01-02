@@ -425,6 +425,14 @@ nil here and is refused too.
 {{- if and (hasKey .Values "preStopSleepSeconds") (not (kindIs "invalid" .Values.preStopSleepSeconds)) }}
 {{- $checks = append $checks (dict "key" "preStopSleepSeconds" "value" .Values.preStopSleepSeconds "max" 999999 "refuseZeroString" true) }}
 {{- end }}
+{{- if and (kindIs "map" .Values.tag) .Values.tag.host }}
+{{- /* THE tag HOP (yaadgaar #1097 stage 3), checked only while `tag.host` is set, because only then is it rendered. 15 is the floor: the hop sits above tag's own 14 to tag-db (ADR-1006). */}}
+{{- $checks = append $checks (dict "key" "tag.port" "value" .Values.tag.port "min" 1 "max" 65535) }}
+{{- $checks = append $checks (dict "key" "tag.requestTimeoutSeconds" "value" .Values.tag.requestTimeoutSeconds "min" 15 "max" 59) }}
+{{- if and (kindIs "map" .Values.tag.tls) (not (kindIs "invalid" .Values.tag.tls.enabled)) (not (kindIs "bool" .Values.tag.tls.enabled)) }}
+{{- fail (printf "task: `tag.tls.enabled` must be true or false, or unset, and is %s (%s). The chart renders TAG_TLS_ENABLED from it, so a quoted or typed value would be misread rather than refused. Write the bare word `true` or `false`." (kindOf .Values.tag.tls.enabled) (toJson .Values.tag.tls.enabled)) }}
+{{- end }}
+{{- end }}
 {{- if and (kindIs "map" .Values.topologySpread) .Values.topologySpread.enabled }}
 {{- $checks = append $checks (dict "key" "topologySpread.maxSkew" "value" .Values.topologySpread.maxSkew "min" 1 "max" 999999) }}
 {{- end }}

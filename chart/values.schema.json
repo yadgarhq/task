@@ -41,6 +41,26 @@
       "required": ["requestTimeoutSeconds"],
       "additionalProperties": false
     },
+    "tag": {
+      "properties": {
+        "host": {},
+        "port": {},
+        "requestTimeoutSeconds": {},
+        "tls": {
+          "properties": {
+            "enabled": {},
+            "caSecret": {},
+            "caSecretKey": {},
+            "domain": {},
+            "clientCertSecret": {},
+            "clientCertSecretKey": {},
+            "clientKeySecretKey": {}
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
     "tls": {
       "properties": {
         "enabled": {
