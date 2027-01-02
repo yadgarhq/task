@@ -94,6 +94,7 @@ fn a_stored_task(status: i32) -> db::Task {
         status,
         tags: vec!["stored-tag".into()],
         links: vec!["yadgar:adr:0004".into()],
+        tag_ids: vec!["yadgar:tag:0192a000-0000-7000-8000-000000000001".into()],
     }
 }
 
@@ -727,6 +728,31 @@ async fn a_read_by_id_reaches_the_store_as_an_id() {
 // FindTasks
 // ---------------------------------------------------------------------------
 
+/// `FindTasksRequest.require_tags` (proto v23.0.0) is a filter by tag NAME,
+/// and expanding names needs the tag service, which this release does not
+/// call (yaadgaar #1097 stage 3 adds it). Answering the page unfiltered would
+/// be a wrong answer that looks right, so the find is refused UNAVAILABLE, as
+/// stage 3 answers when `tag.host` is unset, and the store is not touched.
+#[tokio::test]
+async fn a_find_by_tag_name_is_unavailable_until_task_calls_tag() {
+    let (svc, seen) = wire(MockDb::default()).await;
+
+    let status = svc
+        .find_tasks(Request::new(api::FindTasksRequest {
+            require_tags: vec!["infra".into()],
+            ..Default::default()
+        }))
+        .await
+        .expect_err("a tag filter this release cannot expand");
+
+    assert_eq!(status.code(), Code::Unavailable, "{status:?}");
+    assert!(status.message().contains("require_tags"), "{status:?}");
+    assert!(
+        seen.lock().unwrap().list.is_empty(),
+        "an unfiltered page was asked of the store"
+    );
+}
+
 #[tokio::test]
 async fn a_find_forwards_the_whole_filter_and_returns_the_page_the_store_gave() {
     let (svc, seen) = wire(MockDb {
@@ -750,6 +776,7 @@ async fn a_find_forwards_the_whole_filter_and_returns_the_page_the_store_gave() 
             ],
             page_size: 7,
             page_token: "cursor-4711".into(),
+            require_tags: vec![],
         }))
         .await
         .expect("the store answered")
@@ -1379,6 +1406,7 @@ async fn a_project_id_set_reaches_the_store_in_the_callers_order() {
         statuses: vec![],
         page_size: 0,
         page_token: String::new(),
+        require_tags: vec![],
     }))
     .await
     .expect("the store answered");

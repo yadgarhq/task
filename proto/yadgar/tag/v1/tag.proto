@@ -1,0 +1,258 @@
+// The canonical tag vocabulary (D51). Four modules tag — memory, wiki, task,
+// agent-prompt — so the vocabulary cannot live inside any one of them. Each
+// calls ResolveTags on its own write path; a contract test per module asserts
+// an unknown tag comes back PROPOSED, because the omission is otherwise silent.
+//
+// THIS IS THE STORAGE CONTRACT, served by tag-db. Writers and the gateway call
+// yadgar.tagapi.v1.TagService, served by tag; only tag calls this service (D4).
+//
+// A RECORD STORES TAG IDS, NEVER NAMES (ADR-1796). A writer stores
+// ResolvedTag.id. A reader shows names with BatchGetTags and filters by name
+// with ExpandTags. A later alias is followed at read time through
+// canonical_urn; a stored id is never rewritten.
+//
+// EVERY REFUSAL AND SEMANTIC CHANGE tag-db enforces is documented on the
+// message or field it applies to (ADR-1621). Each one counts as breaking under
+// ADR-1257. Two refusals carry a reason token from the cross-module list in
+// yadgar/common/v1/common.proto (ADR-1625, ADR-1795):
+//   VERSION_MISMATCH  FAILED_PRECONDITION: a curation RPC's expect_version
+//                     does not match the row's version.
+//   UNKNOWN_TAG       NOT_FOUND: a curation RPC's id, or AliasTag's
+//                     canonical_urn, names no row.
+// Every other refusal below carries no token.
+syntax = "proto3";
+
+package yadgar.tag.v1;
+
+import "yadgar/common/v1/common.proto";
+
+enum TagStatus {
+  TAG_STATUS_UNSPECIFIED = 0;
+  // In the vocabulary. Use freely.
+  TAG_STATUS_CANONICAL = 1;
+  // Matched nothing and was accepted anyway. A D31 curation signal, never a
+  // rejection: an agent that cannot express a distinction encodes it in the
+  // content instead, where nothing indexes it.
+  TAG_STATUS_PROPOSED = 2;
+  // Resolves to canonical_urn. A merge rewrites this table, never the records,
+  // so it stays reversible. A record holds the id it was written with, and a
+  // reader follows canonical_urn to the target (ADR-1796).
+  TAG_STATUS_ALIAS = 3;
+  TAG_STATUS_RETIRED = 4;
+}
+
+message Tag {
+  yadgar.common.v1.Meta meta = 1;
+
+  string name = 16;
+  TagStatus status = 17;
+  // Set when status == ALIAS. The tag this one resolves to.
+  string canonical_urn = 18;
+  uint64 usage_count = 19;
+  // A canonical prefix: any name that starts with it, and is longer, resolves
+  // CANONICAL ("ledger-" covers "ledger-698"). The first writing ResolveTags
+  // of such a name inserts a CANONICAL row for the full name (ADR-1799).
+  bool is_prefix = 20;
+  // Seeded by a migration rather than proposed by a writer. AliasTag and
+  // RetireTag refuse a reserved tag with FAILED_PRECONDITION.
+  bool is_reserved = 21;
+}
+
+message ResolvedTag {
+  // Exactly as the caller supplied it. Returned to the caller only; a record
+  // never stores it (ADR-1796).
+  string submitted = 1;
+  string canonical = 2;
+  TagStatus status = 3;
+  // Set when an alias was followed, so a caller can report the substitution.
+  bool substituted = 4;
+  // The id of the tag this name resolved to: the canonical row's id (an
+  // alias's target), or the matched PROPOSED or RETIRED row's id, or the new
+  // PROPOSED row's id. This is what a record stores (ADR-1796). A later alias
+  // is followed at read time through BatchGetTags and canonical_urn; stored
+  // ids are never rewritten.
+  //
+  // A prefix match: the first writing call inserts a CANONICAL row for the
+  // full name and returns its id; a later call matches that row. A read-only
+  // call (reject_unknown = true) on a prefix match that has no row inserts
+  // nothing, and this is empty (ADR-1799). It is empty in no other case.
+  string id = 5;
+}
+
+// Batch by construction. A record carries several tags and a per-tag rpc would
+// make every write an N+1 across the network — the risk D5's coarse-API rule
+// exists to prevent.
+//
+// REFUSALS (ADR-1621):
+//   - More than 32 entries in `tags`, counted before duplicates collapse,
+//     refuses the whole request INVALID_ARGUMENT.
+//   - A name that is not already normalised ([a-z0-9.:-], 1-64 characters;
+//     for example "Foo", a space, "_x") refuses the whole request
+//     INVALID_ARGUMENT, naming it. tag-db does not normalise; tag does.
+//   - reject_unknown = true and at least one unknown name refuses the whole
+//     request INVALID_ARGUMENT, naming each unknown name. Nothing is written
+//     or counted.
+//   - The same idempotency key with a different payload is INVALID_ARGUMENT.
+//     The payload is `tags` (in the order sent) and reject_unknown.
+//   - A key already used for another RPC is INVALID_ARGUMENT.
+// A repeated key with the same payload replays the first answer and changes
+// no counts (ADR-1643).
+message ResolveTagsRequest {
+  yadgar.common.v1.Scope scope = 1;
+  // Each name must already be normalised: [a-z0-9.:-], 1-64 characters.
+  // Any other name refuses the whole request INVALID_ARGUMENT, naming it.
+  // At most 32 entries, counted before duplicates collapse; more is
+  // INVALID_ARGUMENT.
+  repeated string tags = 2;
+  // DEPRECATED and IGNORED (ADR-1621). Its value never changes the result;
+  // reject_unknown decides. It once meant "false rejects unknown tags"; that
+  // no longer holds.
+  bool allow_propose = 3 [deprecated = true];
+  // A request with reject_unknown = false writes (a PROPOSED row, usage
+  // counts), so it carries a key (D9, ADR-1643). An empty key records no
+  // claim. A read-only call (reject_unknown = true) records no claim even when
+  // it carries a key (ADR-1795).
+  yadgar.common.v1.Idempotency idempotency = 4;
+  // false (the zero value): an unknown tag is inserted PROPOSED.
+  // true: a read-only check. Unknown tags refuse the whole request
+  // INVALID_ARGUMENT, naming each one, and nothing is written or counted.
+  bool reject_unknown = 5;
+}
+message ResolveTagsResponse {
+  // One per distinct name, in first-occurrence order. Each carries the id a
+  // record stores (ADR-1796).
+  repeated ResolvedTag tags = 1;
+}
+
+// Read tags by id, so a reader can show names for the ids it stores
+// (ADR-1796). Not a write: no idempotency key, no claim, no usage count.
+message BatchGetTagsRequest {
+  yadgar.common.v1.Scope scope = 1;
+  // 1-500 ids, each a yadgar:tag: URN; else INVALID_ARGUMENT (no id, more
+  // than 500 ids, or an id that is not a yadgar:tag: URN). Duplicates are
+  // answered once.
+  repeated string ids = 2;
+}
+message BatchGetTagsResponse {
+  // One row per known requested id, in request order, then the target row of
+  // every ALIAS row among them that was not requested (one hop: an alias never
+  // points at an alias). Each row carries name, status and canonical_urn.
+  repeated Tag tags = 1;
+  // Requested ids that no row has. Listed here, not refused.
+  repeated string unknown_ids = 2;
+}
+
+// One tag in a filter, alias-expanded (ADR-1799). A record matches the set
+// when its stored tags hold at least one of these ids. A filter of several
+// sets requires every set to match.
+message TagIdSet {
+  repeated string ids = 1;
+}
+
+// Names to id sets, for filters (ADR-1799). Not a write: no key, no claim, no
+// usage count, no PROPOSED row.
+message ExpandTagsRequest {
+  yadgar.common.v1.Scope scope = 1;
+  // 1-32 names, each already normalised; else INVALID_ARGUMENT naming it (no
+  // name, more than 32 names, or a name that is not already normalised).
+  repeated string tags = 2;
+}
+message TagExpansion {
+  // The normalised name.
+  string name = 1;
+  // The canonical id: the name's own row, or its alias target. Empty when no
+  // row has the name (a prefix match with no row of its own included). An
+  // unknown name is not refused.
+  string canonical_id = 2;
+  // canonical_id and every ALIAS id whose canonical_urn is it. Empty when
+  // canonical_id is empty. An expansion of more than 256 ids refuses the
+  // request RESOURCE_EXHAUSTED, naming the name.
+  TagIdSet ids = 3;
+}
+message ExpandTagsResponse {
+  // One per distinct name, in first-occurrence order.
+  repeated TagExpansion expansions = 1;
+}
+
+message ListTagsRequest {
+  yadgar.common.v1.Scope scope = 1;
+  optional TagStatus status = 2;
+  // 0 means 50; above 500 means 500.
+  int32 page_size = 3;
+  string page_token = 4;
+}
+message ListTagsResponse {
+  repeated Tag tags = 1;
+  string next_page_token = 2;
+}
+
+// Curator operations. Ordinary writers only ever resolve (D51).
+//
+// REFUSALS ON ALL THREE CURATION RPCs (PromoteTag, AliasTag, RetireTag):
+//   - expect_version does not match: FAILED_PRECONDITION, message
+//     "VERSION_MISMATCH: ...".
+//   - id (or AliasTag's canonical_urn) names no row: NOT_FOUND, message
+//     "UNKNOWN_TAG: ...".
+//   - The same idempotency key with a different payload is INVALID_ARGUMENT.
+//     The payload is id and expect_version, and canonical_urn on AliasTag.
+//   - A key already used for another RPC is INVALID_ARGUMENT.
+//
+// PromoteTag moves PROPOSED, RETIRED or ALIAS to CANONICAL. On an ALIAS row it
+// clears canonical_urn (the reversal D51 needs). On a CANONICAL row at the
+// right version it succeeds and changes nothing, version included.
+message PromoteTagRequest {
+  yadgar.common.v1.Idempotency idempotency = 1;
+  yadgar.common.v1.Scope scope = 2;
+  string id = 3;
+  uint64 expect_version = 4;
+}
+message PromoteTagResponse {
+  yadgar.common.v1.Meta meta = 1;
+}
+
+// AliasTag moves PROPOSED, CANONICAL or RETIRED to ALIAS. An alias always
+// points at a CANONICAL row and never at an alias, so no chain or cycle forms.
+// Refusals, beyond the curation list above:
+//   - canonical_urn equal to id (source equals target): INVALID_ARGUMENT.
+//   - The target is not CANONICAL: FAILED_PRECONDITION.
+//   - The source is another alias's target: FAILED_PRECONDITION.
+//   - The source is reserved: FAILED_PRECONDITION.
+//   - The source is itself an ALIAS row: FAILED_PRECONDITION.
+message AliasTagRequest {
+  yadgar.common.v1.Idempotency idempotency = 1;
+  yadgar.common.v1.Scope scope = 2;
+  string id = 3;
+  string canonical_urn = 4;
+  uint64 expect_version = 5;
+}
+message AliasTagResponse {
+  yadgar.common.v1.Meta meta = 1;
+}
+
+// RetireTag moves PROPOSED or CANONICAL to RETIRED. Refusals, beyond the
+// curation list above:
+//   - The tag is reserved: FAILED_PRECONDITION.
+//   - An alias points at it: FAILED_PRECONDITION.
+//   - It is an ALIAS or a RETIRED row: FAILED_PRECONDITION.
+message RetireTagRequest {
+  yadgar.common.v1.Idempotency idempotency = 1;
+  yadgar.common.v1.Scope scope = 2;
+  string id = 3;
+  uint64 expect_version = 4;
+}
+message RetireTagResponse {
+  yadgar.common.v1.Meta meta = 1;
+}
+
+// tag-db enforces every refusal listed on the messages above. On every RPC,
+// a call whose caller's deadline (grpc-timeout) has passed answers
+// DEADLINE_EXCEEDED, and its transaction rolls back (ADR-1019).
+service TagDbService {
+  rpc ResolveTags(ResolveTagsRequest) returns (ResolveTagsResponse);
+  rpc BatchGetTags(BatchGetTagsRequest) returns (BatchGetTagsResponse);
+  rpc ExpandTags(ExpandTagsRequest) returns (ExpandTagsResponse);
+  rpc ListTags(ListTagsRequest) returns (ListTagsResponse);
+  rpc PromoteTag(PromoteTagRequest) returns (PromoteTagResponse);
+  rpc AliasTag(AliasTagRequest) returns (AliasTagResponse);
+  rpc RetireTag(RetireTagRequest) returns (RetireTagResponse);
+}

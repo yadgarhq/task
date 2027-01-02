@@ -38,12 +38,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // client half.
         .build_server(true)
         .build_client(true)
-        // Both files: prost generates only for the files it is given, and
-        // task.proto merely IMPORTING common.proto does not produce a module
-        // for it.
+        // Every file: prost generates only for the files it is given, and
+        // task.proto merely IMPORTING common.proto or tag.proto (proto
+        // v23.0.0) does not produce a module for it.
         .compile_protos(
             &[
                 "proto/yadgar/common/v1/common.proto",
+                "proto/yadgar/tag/v1/tag.proto",
                 "proto/yadgar/task/v1/task.proto",
                 "proto/yadgar/taskapi/v1/taskapi.proto",
             ],
