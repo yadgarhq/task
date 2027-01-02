@@ -19,12 +19,31 @@ package yadgar.common.v1;
 
 import "google/protobuf/timestamp.proto";
 
-// Ordered ladder, most restrictive first (D12).
+// Ordered ladder, most restrictive first (D12, ADR-1672):
+// PRIVATE < TEAM < PROJECT < ORG.
+//
+// THE ORDER IS NOT THE NUMBER ORDER. PROJECT was added after ORG, so it has
+// the highest number while ORG stays the widest rung. No consumer compares
+// this enum numerically; each matches a rung by equality. Do not start: map
+// the values to the ladder above. A reader that meets a value it does not
+// know treats it as PRIVATE (owner-only).
+//
+// The PROJECT rung applies only when the -db's chart states that the gateway
+// enforces project membership and org grants (projectValidation enforcing);
+// otherwise a PROJECT record reads as owner-only (MO17).
 enum Visibility {
-  VISIBILITY_UNSPECIFIED = 0; // never persisted; rejected at validation
+  // Never persisted; each -db documents whether it refuses it or stores a
+  // default (memory-db: CreateMemoryRequest.memory).
+  VISIBILITY_UNSPECIFIED = 0;
   VISIBILITY_PRIVATE = 1; // owner_user_id only
   VISIBILITY_TEAM = 2; // members of team_id
   VISIBILITY_ORG = 3; // everyone in the installation
+  // Readable by every user whose team has access to the record's project
+  // (ADR-1672). The default for a new memory, wiki page or ADR in an org
+  // project (ProjectKind ORG); an owned project (yadgar.project.v1.ProjectKind
+  // PRIVATE or LOCAL, ADR-1781) defaults to PRIVATE, and so does a project
+  // whose kind the -db cannot establish (fail closed).
+  VISIBILITY_PROJECT = 4;
 }
 
 // A setting's value where a setting has three states rather than two.
@@ -325,6 +344,41 @@ message Meta {
   reserved 13 to 15; // envelope growth
 }
 
+// The class of the project `Scope.project_id` names, as a content -db needs it
+// to pick a default visibility (ADR-1818). The field that carries it is
+// `Scope.project_class`; its comment states who sets it and who trusts it.
+//
+// TWO CLASSES, NOT THE FOUR VALUES OF yadgar.project.v1.ProjectKind. That
+// enum's own comment draws the split: an organisation project has no owner,
+// and an owned one (PRIVATE or LOCAL) has one. ADR-1818's default follows the
+// same split and nothing finer: ORG stores PROJECT, PRIVATE or LOCAL stores
+// PRIVATE. PRIVATE and LOCAL differ only in the name's shape (a git repository
+// against a non-git folder), and no -db decides anything on that.
+//
+// IT IS DECLARED HERE, NOT IMPORTED FROM project/v1. `project/v1` imports this
+// file, so the reverse import is a cycle. The gateway maps one onto the other:
+//
+//   ProjectKind ORG                -> SCOPE_PROJECT_CLASS_ORG
+//   ProjectKind PRIVATE or LOCAL   -> SCOPE_PROJECT_CLASS_OWNED
+//   ProjectKind UNSPECIFIED, or a
+//   value the gateway does not know -> SCOPE_PROJECT_CLASS_UNSPECIFIED
+//
+// A proto3 enum is OPEN: an unknown number arrives intact rather than
+// collapsing to the zero. A reader that meets a value it does not know treats
+// it as SCOPE_PROJECT_CLASS_UNSPECIFIED.
+enum ScopeProjectClass {
+  // The class is not established: no project, a relay or gateway that
+  // predates this field, or a ProjectKind the gateway cannot map. A content
+  // -db stores PRIVATE for an unset visibility (fail closed, ADR-1818).
+  SCOPE_PROJECT_CLASS_UNSPECIFIED = 0;
+  // An organisation project (ProjectKind ORG): no owner. A content -db stores
+  // PROJECT for an unset visibility (ADR-1672, ADR-1818).
+  SCOPE_PROJECT_CLASS_ORG = 1;
+  // An owned project (ProjectKind PRIVATE or LOCAL, ADR-1781). A content -db
+  // stores PRIVATE for an unset visibility (ADR-1672, ADR-1818).
+  SCOPE_PROJECT_CLASS_OWNED = 2;
+}
+
 // Caller identity and reach, attested by the gateway from the request's
 // credentials. Never supplied by the caller itself.
 // Scoping is TWO-DIMENSIONAL and the axes are independent (D53). Visibility says
@@ -333,14 +387,44 @@ message Meta {
 // "quinyx/qwfm" because it passes on both axes: the gateway expands the parent
 // name into `project_ids`, and the record's project id is in that set.
 // Collapsing them into one ladder is the plausible-looking mistake.
+//
+// ADDING A FIELD TO Scope: the queue seal MAC covers every Scope field. Ship
+// the new field to `queue` and `write` first (proto bump, release, deployed,
+// estate pin). Only then let a producer set it. A producer that sets it
+// earlier fails the seal verify and the job is refused (SEAL_INVALID). See
+// the queue plan "Decisions taken" (plans/the-queue-module.md in
+// yadgarhq/docs) and yaadgaar #1277.
+//
+// A STORE DEMANDS WHAT IT READS (ADR-1921). A -db that reads a Scope field
+// refuses the values that field's comment below names, before any database
+// work, with INVALID_ARGUMENT naming the field (for example
+// `scope.user_id`): an empty user_id, a value over the column width the -db
+// binds it to, and a list entry that is empty or malformed. A well-formed
+// user_id that names no known user is not refused: a list or read of that
+// user answers OK with an empty result, not NOT_FOUND.
 message Scope {
+  // The attested user id: `yadgar:user:<uuidv7>` (48 code points), or a fixed
+  // system principal such as `yadgar:system:seeder`. A -db that reads it
+  // refuses an empty value, or one over 64 code points, with INVALID_ARGUMENT
+  // naming the field.
   string user_id = 1;
   // Holds the project URN `yadgar:project:<uuid>` that the gateway resolved
   // the caller's project name to (ADR-1781), never the name itself. The one
   // target of a write. A -db matches it by equality, never as a prefix.
+  //
+  // A -db refuses a value over 255 code points with INVALID_ARGUMENT naming
+  // the field. task-db also refuses a value that does not start with
+  // `yadgar:project:`, the empty value included (task-db#225); it checks the
+  // prefix only, not the id after it.
   string project_id = 2;
   // Every team the caller belongs to. A -db service filters
   // visibility == TEAM against this list.
+  //
+  // A -db refuses an empty entry with INVALID_ARGUMENT naming the field; it
+  // may also refuse a list or an entry over its stated bound. task-db and
+  // wiki-db state 256 entries and 96 code points per entry (task-db#223): a
+  // legal team id is `yadgar:team:` plus a name of at most 63 characters,
+  // and iam-db's team id column is 96 wide.
   repeated string team_ids = 3;
 
   // The calling instance — one agent session, narrower than the user, who may run
@@ -349,6 +433,10 @@ message Scope {
   // write-failure notice (D39), where it is only a hint. A write failure is addressed
   // to (user_id, project_id) so it survives the instance that caused it and is
   // rectified by whichever instance of that project calls next (D47).
+  //
+  // May be empty. A -db may refuse a value over its stated bound with
+  // INVALID_ARGUMENT naming the field; task-db and wiki-db state 128 code
+  // points (task-db#223).
   string instance_id = 4;
 
   // Minted by the gateway, once, and propagated unchanged through every hop.
@@ -366,6 +454,10 @@ message Scope {
   // Distinct from instance_id, which is a SESSION and spans many calls, and from
   // Idempotency.key, which identifies a WRITE so a retry is not applied twice.
   // Three identifiers with three lifetimes: session, request, write.
+  //
+  // A -db may refuse a value over its stated bound with INVALID_ARGUMENT
+  // naming the field; task-db and wiki-db state 128 code points
+  // (task-db#223).
   string request_id = 5;
 
   // Whether an owner reads their own record even when they are not a member of
@@ -418,7 +510,55 @@ message Scope {
   // `project_id IN (project_ids)`. A -db that receives a non-empty set without
   // `project_id` in it refuses with INVALID_ARGUMENT; a -db may also refuse a
   // set larger than its stated bound with INVALID_ARGUMENT naming the count.
+  // task-db and wiki-db state 1,024 entries.
+  //
+  // A -db that reads the set refuses an entry that is not a project URN (it
+  // does not start with `yadgar:project:`, the empty entry included) or is
+  // over 255 code points, with INVALID_ARGUMENT naming the field.
   repeated string project_ids = 7;
+
+  // The class of the project `project_id` names (ADR-1818). A content -db
+  // (memory-db, wiki-db, adr-db and later ones) reads it to pick the default
+  // for an unset visibility, and reads nothing else for that: no component
+  // derives the class from `project_id`, which is an opaque URN (ADR-1781).
+  // It describes `project_id` only, never the members of `project_ids`; a -db
+  // never uses it for read reach.
+  //
+  // **THE GATEWAY ALONE SETS IT**, from `yadgar.project.v1.RegisteredPath.kind`
+  // of the project it resolved into `project_id`, with the mapping on
+  // `ScopeProjectClass`. It is attested exactly as `project_id` (ADR-0949) and
+  // `owner_reads_own_record` are: stamped on the Scope the gateway builds for
+  // every module call, and relayed unchanged through every hop. A logic-tier
+  // module never sets or changes it, and relays it only if it vendors this
+  // version.
+  //
+  // **NO OTHER CALLER'S VALUE IS TRUSTED.** The gateway builds the Scope itself
+  // and never copies a class from a client request (ADR-0511). A -db cannot
+  // check where the value came from. It reads the value as relayed and trusts
+  // it exactly as far as it trusts `project_id` (ADR-0949): any caller its mTLS
+  // check admits can set every Scope field. A forged class gives no reach that
+  // a forged `project_id` or an explicit visibility does not already give. A
+  // -db never re-derives the class to verify it.
+  //
+  // **SCOPE_PROJECT_CLASS_UNSPECIFIED, OR A VALUE THE -db DOES NOT KNOW, FAILS
+  // CLOSED**: a content -db stores PRIVATE for an unset visibility, as for an
+  // owned project. A gateway or a relay that predates this field sends
+  // UNSPECIFIED: proto3 decoders drop an unknown field, so a logic tier
+  // vendoring an older proto clears it in transit. The roll-out order is
+  // therefore: the gateway populates it, every logic tier on the path vendors
+  // this version, then a -db reads it. A -db that reads it before then stores
+  // PRIVATE, which is the safe direction. On `SyncProjects` (ADR-0942) the
+  // seeder builds the Scope, `project_id` is empty, and this field is unset
+  // and ignored. A Scope minted off the gateway path (a worker, a seeder, a
+  // sweep) leaves it UNSPECIFIED; a writer on such a path that wants PROJECT
+  // sends the visibility explicitly.
+  //
+  // **IT IS NEVER PART OF AN IDEMPOTENCY PAYLOAD COMPARISON, OR OF A CLAIM'S
+  // KEY.** Each RPC names its payload from request fields, and no Scope field
+  // is in any payload. A retry under a key already used replays the first
+  // answer, including the visibility the first call stored, even if the
+  // project's class changed in between.
+  ScopeProjectClass project_class = 8;
 }
 
 // WHO THE GATEWAY BELIEVED WAS CALLING AN ADMINISTRATIVE RPC, CARRIED FOR THE
@@ -614,6 +754,82 @@ message Idempotency {
   string key = 1;
 }
 
+// The owner level of a named item (D34, ADR-1618, ADR-1683). Resolution takes
+// the first level that holds the name, in the order SYSTEM, ORG, TEAM, USER:
+// a SYSTEM or ORG name is final, a TEAM name is final below ORG, and a USER row
+// wins only where no governed row holds the name. The numbers below follow that
+// order: the lowest number resolves first (AO5 (c), ruled 2026-12-26, task
+// 1041). A listing by level order starts with SYSTEM. Visibility widens
+// PRIVATE, TEAM, ORG. A level is stored and never derived from Visibility: an
+// ORG row and a SYSTEM row are both VISIBILITY_ORG.
+enum Level {
+  // Never persisted. A write that names it is refused at validation.
+  LEVEL_UNSPECIFIED = 0;
+  LEVEL_SYSTEM = 1;
+  LEVEL_ORG = 2;
+  LEVEL_TEAM = 3;
+  LEVEL_USER = 4;
+}
+
+// Where a content row came from (ADR-1614, ADR-1618). A content module stores
+// it on each row. A live request never sets it: a live create is always
+// ORIGIN_USER. USER is 1, so a test "origin <> 1" means "seeded". Every seeded
+// row has the owner yadgar:user:01938a6e-2c00-7000-8000-000000000001
+// (ADR-1623). Origin and Level are different enums: their numbers have no
+// relation, so never compare one with the other.
+enum Origin {
+  // Never persisted. A write that names it is refused at validation.
+  ORIGIN_UNSPECIFIED = 0;
+  // Written by the runtime API.
+  ORIGIN_USER = 1;
+  // From the yadgarhq/seeds corpus. A user can overlay it.
+  ORIGIN_STARTER = 2;
+  // From the organisation's Argo CD values. ORG or TEAM level.
+  ORIGIN_GOVERNED = 3;
+  // From files packaged in the chart. Final.
+  ORIGIN_SYSTEM = 4;
+}
+
+// Why a -db refused a call, for the logic tier above it to branch on
+// (yaadgaar 154, ruled 2026-11-07). A -db's refusal carried its reason only in
+// prose, so a logic tier could not tell one FAILED_PRECONDITION from another
+// and rebuilt a fresh status from the code alone.
+//
+// INTERNAL ONLY, and that is the ruling, not a default. A reason drives the
+// logic tier's log line, a closed-set counter label (D67) and the choice among
+// the constant bodies ADR-0657 already allows. It never gives the end caller a
+// new distinction, and every logic tier strips it from the status it returns.
+// It is therefore NOT on the cross-module reason-token list below, and it never
+// appears in a message.
+//
+// THE CARRIER is a google.rpc.ErrorInfo detail on the gRPC status: `domain` is
+// "yadgar.store" and `reason` is the value's full name as declared here, for
+// example "STORE_REFUSAL_REASON_VERSION_MOVED". It is never sent as a number.
+// yadgar-telemetry's `grpc` feature holds the one encoder and the one decoder
+// (ADR-0484). A reader that finds no detail, another domain or a name it does
+// not know reads STORE_REFUSAL_REASON_UNSPECIFIED, so the label set stays
+// closed whatever arrives.
+//
+// Values are added, never renumbered or renamed (D15). A -db whose refusal
+// fits none of them sends UNSPECIFIED rather than the nearest value.
+enum StoreRefusalReason {
+  // No reason given, or one the reader does not know.
+  STORE_REFUSAL_REASON_UNSPECIFIED = 0;
+  // FAILED_PRECONDITION: the row is not at the version the write expected.
+  STORE_REFUSAL_REASON_VERSION_MOVED = 1;
+  // NOT_FOUND or FAILED_PRECONDITION: no such row within the caller's scope.
+  STORE_REFUSAL_REASON_NOT_FOUND_IN_SCOPE = 2;
+  // FAILED_PRECONDITION: the caller may read the row but not write it.
+  STORE_REFUSAL_REASON_NOT_MODIFIABLE = 3;
+  // INVALID_ARGUMENT: a request field fails the store's validation.
+  STORE_REFUSAL_REASON_INVALID_FIELD = 4;
+  // ABORTED: the write lost a race with a concurrent one; a retry may succeed.
+  STORE_REFUSAL_REASON_WRITE_RACED = 5;
+  // INVALID_ARGUMENT: the idempotency key was already used for a different
+  // operation or request (D9).
+  STORE_REFUSAL_REASON_IDEMPOTENCY_KEY_REUSED = 6;
+}
+
 // THE CROSS-MODULE REASON-TOKEN LIST (ADR-1625, placed here by ADR-1786).
 //
 // A refusal listed here carries a message that starts with an upper-case
@@ -628,3 +844,35 @@ message Idempotency {
 //                               organisation namespace the seeder declares,
 //                               so no user may create or rename a project
 //                               into it (ADR-1781).
+//   UNKNOWN_TAG                 NOT_FOUND: a tag curation RPC's id, or
+//                               AliasTag's canonical_urn, names no tag row
+//                               (yadgar.tag.v1; ADR-1795).
+//   VERSION_MISMATCH            FAILED_PRECONDITION: the row as read is not
+//                               at expect_version. ADR-1042's token, defined
+//                               on yadgar.taskapi.v1.EditTaskRequest and not
+//                               a new one; yadgar.tag.v1's curation RPCs
+//                               emit it too (ADR-1795).
+//   SECRET_DETECTED             INVALID_ARGUMENT: a scanned field matches a
+//                               secret rule, and nothing is written. Each
+//                               module scans its own fields and lists them in
+//                               its own proto (memory: yadgar.memoryapi.v1;
+//                               wiki: yadgar.wikiapi.v1) (ADR-1672; ADR-1702
+//                               QQ6).
+//   SECRET_SCAN_INCOMPLETE      RESOURCE_EXHAUSTED: the secret scan could not
+//                               finish, because the input was too large or the
+//                               scan deadline passed, and nothing is written
+//                               (ADR-1672; ADR-1702 QQ6).
+//   UNRESOLVED_NAME             NOT_FOUND: a name with no candidate at any
+//                               level (yadgar.agentpromptapi.v1; ADR-1625).
+//   UNRESOLVED_DISCIPLINE       FAILED_PRECONDITION: a discipline that a
+//                               pattern composes has no candidate
+//                               (yadgar.agentpromptapi.v1; ADR-1625).
+//   AMBIGUOUS_LEVEL             FAILED_PRECONDITION: no SYSTEM or ORG row
+//                               holds the name, and two of the caller's teams
+//                               do (yadgar.agentpromptapi.v1; ADR-1625).
+//   SEEDED_READ_ONLY            FAILED_PRECONDITION: a live write to a seeded row
+//                               (plans/the-seeds-module.md; ADR-1706).
+//   BLOCK_BUDGET                RESOURCE_EXHAUSTED: a block create, or an edit
+//                               that raises byte_cap, takes the owner over 10
+//                               live blocks or 16,384 bytes of byte_cap in one
+//                               project (yadgar.blockapi.v1; ADR-1689).
