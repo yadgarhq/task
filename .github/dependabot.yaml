@@ -33,38 +33,28 @@ updates:
       # Patch and minor together; a major is worth its own PR and its own read.
       minor-and-patch:
         update-types: [minor, patch]
-    # ADR-0690: these four crates' git tags got proposed as downgrades
-    # wearing the word "bump" once a patch number reached two digits — ADR-0690
-    # attributes this to Dependabot ordering the tags lexically rather than by
-    # semver ("v0.2.9" > "v0.2.10" on a character comparison). Observed as
-    # nineteen closed reversal pull requests, one confirmed by diff
-    # (gateway#85 rewrote both Cargo.toml's tag and Cargo.lock's locked
-    # commit sha to the older release). The exclusion below does not depend
-    # on that attribution being the whole story; it stops the channel for
-    # these four names regardless of cause.
+    # ADR-0690, extended by yaadgaar 1557: no in-org crate is moved by
+    # Dependabot. Every `yadgar-*` git dependency is pinned by an exact release
+    # tag of a yadgarhq repository, and the `repin` workflow moves those pins.
     #
-    # A `dependency-name` entry with no `versions`/`update-types` ignores ALL
-    # versions for that name — dependabot-core's own IgnoreCondition returns
-    # ">= 0" in that case, checked against source rather than assumed — so
-    # this is a full stop for these four names, not a filtered subset. Third-
-    # party registry crates in this ecosystem are unaffected; `dependency-
-    # name` matches only these literal names.
+    # Dependabot proposes downgrades for these. ADR-0690 first saw it as
+    # lexical tag order ("v0.2.9" > "v0.2.10"). A second cause was measured on
+    # 2027-01-02. The `cooldown` above drops every tag newer than seven days.
+    # When the pin itself is newer than that, Dependabot takes the greatest
+    # tag that is left, which is older than the pin, and opens a "bump" to it.
+    # wiki#44 went from v0.1.4 to v0.1.3, and gateway#365 and rank#47 went from
+    # yadgar-cache v0.1.6 to v0.0.5. memory#53 went from v0.1.4 to v0.1.3 and
+    # was merged.
     #
-    # Checked against the `groups:` block above, not just the ungrouped
-    # path: dependabot-core issue #10122 (open) reports partial ignores
-    # (major/minor-only) leaking through group semver-classification.
-    # `updater/lib/dependabot/updater/group_update_creation.rb`'s
-    # `compile_updates_for` builds the checker with the same
-    # `ignore_conditions_for(dependency)`, and a bare `dependency-name` match
-    # (all versions ignored) exits at `all_versions_ignored?` before
-    # `semver_rules_allow_grouping?` ever runs — the code path #10122
-    # concerns. A full ignore is unaffected by that bug.
+    # The four names this file held before (telemetry, lifecycle, dial, store)
+    # missed yadgar-tag-contract, yadgar-cache and yadgar-secret-scan, so the
+    # list is now a pattern: a crate added later is covered the day it is
+    # declared. A `dependency-name` entry with no `versions` or `update-types`
+    # ignores ALL versions of every name it matches. Registry crates are
+    # unaffected, because none of them is named `yadgar-*`.
     #
-    # This is not a version-update pause. The pins are frozen behind the
-    # semver-greatest tags, and closing that gap is a deliberate re-pin round
-    # with tests, tracked separately — not a Dependabot bump.
+    # The group above is not a path around this: a full ignore exits at
+    # `all_versions_ignored?` before group semver rules run (dependabot-core
+    # issue #10122 concerns partial ignores only).
     ignore:
-      - dependency-name: "yadgar-telemetry"
-      - dependency-name: "yadgar-lifecycle"
-      - dependency-name: "yadgar-dial"
-      - dependency-name: "yadgar-store"
+      - dependency-name: "yadgar-*"
