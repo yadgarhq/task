@@ -167,3 +167,9 @@ repos:
         entry: pytest scripts/tests/ -q
         pass_filenames: false
         always_run: true
+        # CI ONLY (yaadgaar 1570; Max, 2027-01-02: the full suites run on the
+        # GitHub runners, not on every local commit). `ci / precommit` runs
+        # `pre-commit run --all-files --hook-stage manual`, so this hook still
+        # gates every pull request. Run it by hand with
+        # `pre-commit run pytest-scripts --all-files --hook-stage manual`.
+        stages: [manual]
