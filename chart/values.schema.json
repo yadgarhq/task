@@ -51,7 +51,10 @@
             "enabled": {},
             "caSecret": {},
             "caSecretKey": {},
-            "domain": {}
+            "domain": {},
+            "clientCertSecret": {},
+            "clientCertSecretKey": {},
+            "clientKeySecretKey": {}
           },
           "additionalProperties": false
         }

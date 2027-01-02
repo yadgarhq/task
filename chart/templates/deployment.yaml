@@ -219,6 +219,16 @@ spec:
             - name: TAG_TLS_CA_FILE
               value: /var/run/config/tag-ca/ca.pem
             {{- end }}
+            {{- if (and (kindIs "map" .Values.tag) .Values.tag.host (kindIs "map" .Values.tag.tls) .Values.tag.tls.enabled .Values.tag.tls.clientCertSecret) }}
+            # WHO task SAYS IT IS ON THE tag HOP (yaadgaar #1581): the same
+            # second lever as TASK_DB_TLS_CLIENT_* below. Rendered only when TLS
+            # is on and `tag.tls.clientCertSecret` names a Secret; the binary
+            # refuses one path without the other, so both render or neither.
+            - name: TAG_TLS_CLIENT_CERT_FILE
+              value: /var/run/secrets/tag-client-cert/client.crt
+            - name: TAG_TLS_CLIENT_KEY_FILE
+              value: /var/run/secrets/tag-client-cert/client.key
+            {{- end }}
             {{- if and (and (kindIs "map" .Values.tag) .Values.tag.host) (kindIs "map" .Values.tag.tls) .Values.tag.tls.domain }}
             - name: TAG_TLS_DOMAIN
               value: {{ .Values.tag.tls.domain | quote }}
@@ -544,6 +554,13 @@ spec:
               mountPath: /var/run/config/tag-ca
               readOnly: true
             {{- end }}
+            {{- if (and (kindIs "map" .Values.tag) .Values.tag.host (kindIs "map" .Values.tag.tls) .Values.tag.tls.enabled .Values.tag.tls.clientCertSecret) }}
+            # A DIRECTORY MOUNT, never subPath, as `client-cert` below: a renewed
+            # leaf must reach the process, or the hop to tag stops when it expires.
+            - name: tag-client-cert
+              mountPath: /var/run/secrets/tag-client-cert
+              readOnly: true
+            {{- end }}
             {{- if and (kindIs "map" .Values.taskDb.tls) .Values.taskDb.tls.enabled .Values.taskDb.tls.clientCertSecret }}
             # A DIRECTORY MOUNT, never subPath — and here the rule is at its most
             # expensive to break. A subPath mount is a one-time copy kubelet
@@ -636,6 +653,20 @@ spec:
             items:
               - key: {{ required "tag.tls.caSecretKey names the key inside tag.tls.caSecret that holds the CA bundle and must be set whenever tag.tls.enabled is; see the chart's values.yaml" .Values.tag.tls.caSecretKey | quote }}
                 path: ca.pem
+        {{- end }}
+        {{- if (and (kindIs "map" .Values.tag) .Values.tag.host (kindIs "map" .Values.tag.tls) .Values.tag.tls.enabled .Values.tag.tls.clientCertSecret) }}
+        # The same shape as `client-cert` above: optional, so a missing Secret
+        # is the binary's refusal naming TAG_TLS_CLIENT_CERT_FILE; both keys,
+        # because this is task's own key.
+        - name: tag-client-cert
+          secret:
+            secretName: {{ .Values.tag.tls.clientCertSecret }}
+            optional: true
+            items:
+              - key: {{ required "tag.tls.clientCertSecretKey names the key inside tag.tls.clientCertSecret that holds the client certificate and must be set whenever tag.tls.clientCertSecret is; see the chart's values.yaml" .Values.tag.tls.clientCertSecretKey | quote }}
+                path: client.crt
+              - key: {{ required "tag.tls.clientKeySecretKey names the key inside tag.tls.clientCertSecret that holds the client private key and must be set whenever tag.tls.clientCertSecret is; see the chart's values.yaml" .Values.tag.tls.clientKeySecretKey | quote }}
+                path: client.key
         {{- end }}
         {{- if and (kindIs "map" .Values.tls) .Values.tls.enabled }}
         - name: serving-cert

@@ -89,15 +89,28 @@ fn the_deployment_renders_every_tag_variable_inside_the_host_guard() {
     }
 }
 
-/// No client-leaf key until the parent gathers `task.tag.tls.clientCertSecret`
-/// (its client-leaf tripwire, K-8): a declared, ungathered leaf key fails the
-/// parent's own tests with this chart vendored.
+/// The client leaf (yaadgaar #1581 step (b)): the parent gathers
+/// `task.tag.tls.clientCertSecret` (chart#212), so the chart declares the three
+/// keys, and the two `TAG_TLS_CLIENT_*` paths render inside the host guard and
+/// only with a named Secret.
 #[test]
-fn the_tag_hop_declares_no_client_leaf_key_yet() {
+fn the_tag_hop_declares_its_client_leaf_keys() {
     let schema: Value = serde_json::from_str(&read("chart/values.schema.json")).unwrap();
     let tls = &schema["properties"]["tag"]["properties"]["tls"]["properties"];
-    assert!(tls.get("clientCertSecret").is_none());
-    assert!(!read("chart/templates/deployment.yaml").contains("TAG_TLS_CLIENT"));
+    for key in [
+        "clientCertSecret",
+        "clientCertSecretKey",
+        "clientKeySecretKey",
+    ] {
+        assert!(tls.get(key).is_some(), "tag.tls.{key} is not declared");
+    }
+    let deployment = read("chart/templates/deployment.yaml");
+    for name in ["TAG_TLS_CLIENT_CERT_FILE", "TAG_TLS_CLIENT_KEY_FILE"] {
+        assert!(
+            deployment.contains(&format!("- name: {name}")),
+            "{name} is not rendered"
+        );
+    }
 }
 
 #[test]
@@ -115,6 +128,7 @@ fn the_tag_hop_defaults_only_its_ceiling() {
     assert_eq!(
         block,
         "host: null\nport: null\nrequestTimeoutSeconds: 15\ntls:\nenabled: null\n\
-         caSecret: null\ncaSecretKey: null\ndomain: null\n"
+         caSecret: null\ncaSecretKey: null\ndomain: null\nclientCertSecret: null\n\
+         clientCertSecretKey: null\nclientKeySecretKey: null\n"
     );
 }
