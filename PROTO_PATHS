@@ -7,3 +7,10 @@
 # references, and an import closure brings the latter but not the former.
 yadgar/taskapi/v1
 yadgar/task/v1
+#
+# ORDER (ADR-1422, yaadgaar 1553): the `proto` job of the `repin` workflow in
+# yadgarhq/actions reads the last line below and never moves PROTO_VERSION above
+# the lowest PROTO_VERSION those repositories carry on their default branch. The
+# server goes first, then its callers. That line holds names only. task dials
+# `task-db` (its own store service, src/service.rs).
+# after: task-db
