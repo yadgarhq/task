@@ -4,6 +4,7 @@ package yadgar.task.v1;
 
 import "google/protobuf/field_mask.proto";
 import "yadgar/common/v1/common.proto";
+import "yadgar/tag/v1/tag.proto";
 
 enum TaskStatus {
   TASK_STATUS_UNSPECIFIED = 0;
@@ -39,10 +40,26 @@ message Task {
   string title = 17;
   string body = 18;
   TaskStatus status = 19;
+  // The tag strings a task was written with before tasks carried tag ids
+  // (ADR-1796, ADR-1799; yaadgaar #1097). A writer that resolves tags sends
+  // `tag_ids` and leaves this empty. A one-off job resolves every stored
+  // string through tag and moves it to `tag_ids`; a later major retires this
+  // field. task-db stores it as given.
   repeated string tags = 20;
 
   // URNs — an ADR, a wiki page, a parent task.
   repeated string links = 21;
+
+  // Tag ids (`yadgar:tag:<uuid>`), never names (ADR-1796). The writer stores
+  // the ids ResolveTags returned (ResolvedTag.id), in the order it sends them.
+  // A later alias or merge in tag is followed at read time; a stored id is
+  // never rewritten. UpdateTask writes it when its update_mask names
+  // `tag_ids`.
+  //
+  // task-db refuses, with INVALID_ARGUMENT naming the field, a write whose
+  // `tag_ids` holds more than 32 entries, an entry that is not `yadgar:tag:`
+  // followed by a UUID, an entry holding U+0000, or the same id twice.
+  repeated string tag_ids = 22;
 }
 
 message CreateTaskRequest {
@@ -141,6 +158,14 @@ message ListTasksRequest {
   repeated TaskStatus statuses = 2;
   int32 page_size = 3;
   string page_token = 4;
+  // Alias-expanded tag id sets (ADR-1796, ADR-1799 OR9): a task qualifies
+  // when its stored `tag_ids` hold at least one id of every set. task-db
+  // makes no tag call; task expands the names first. Empty: no tag filter.
+  // A set with no ids matches nothing. More than 32 sets, a set of more than
+  // 500 ids, or an id that is not `yadgar:tag:` followed by a UUID is
+  // refused with INVALID_ARGUMENT naming the field. A task's legacy `tags`
+  // strings never match.
+  repeated yadgar.tag.v1.TagIdSet require_tags = 5;
 }
 message ListTasksResponse {
   repeated Task tasks = 1;

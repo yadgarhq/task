@@ -26,6 +26,16 @@ pub mod pb {
                 tonic::include_proto!("yadgar.common.v1");
             }
         }
+        /// `task.proto` and `taskapi.proto` import `tag.proto` (proto
+        /// v23.0.0, yaadgaar #1097), so the generated code names this
+        /// package. This release makes no tag call; stage 3 adds the client.
+        /// The same allow as `task::v1` below, for the same reason.
+        pub mod tag {
+            #[allow(clippy::doc_lazy_continuation)]
+            pub mod v1 {
+                tonic::include_proto!("yadgar.tag.v1");
+            }
+        }
         pub mod task {
             /// **THE LINT IS ALLOWED FOR THE GENERATED FILE AND FOR NOTHING
             /// ELSE**, as `yadgarhq/gateway` allows it for `project.v1`. Proto

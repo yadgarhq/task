@@ -19,6 +19,7 @@ package yadgar.taskapi.v1;
 
 import "google/protobuf/field_mask.proto";
 import "yadgar/common/v1/common.proto";
+import "yadgar/tag/v1/tag.proto";
 import "yadgar/task/v1/task.proto";
 
 message CreateTaskRequest {
@@ -34,6 +35,15 @@ message CreateTaskRequest {
   // is enforced are on yadgar.task.v1.Task.title.
   string title = 3;
   string body = 4;
+  // Tag NAMES, as the caller writes them. A task stores tag ids, never names
+  // (ADR-1796): task resolves these through
+  // yadgar.tagapi.v1.TagService.ResolveTags with key "task:<key>" and stores
+  // the returned ids in yadgar.task.v1.Task.tag_ids, in the order returned.
+  // The submitted text is not stored. A create that carries names and an
+  // empty idempotency key is refused with INVALID_ARGUMENT before any call,
+  // because a writing ResolveTags needs a key (ADR-1643). When ResolveTags
+  // fails, task answers with its status and writes nothing. No names: no tag
+  // call.
   repeated string tags = 5;
   repeated string links = 6;
 }
@@ -51,6 +61,13 @@ message ReadTaskRequest {
 }
 message ReadTaskResponse {
   yadgar.task.v1.Task task = 1;
+  // One row per distinct tag id in the response, plus each ALIAS row's
+  // target, from one tag BatchGetTags call (ADR-1799). The read fails open:
+  // when BatchGetTags fails, this is empty and `warnings` says so. No tag
+  // ids: no tag call.
+  repeated yadgar.tag.v1.Tag tag_rows = 2;
+  // "TAG_NAMES_UNAVAILABLE: <code>" when the BatchGetTags call failed.
+  repeated string warnings = 3;
 }
 
 message FindTasksRequest {
@@ -58,10 +75,25 @@ message FindTasksRequest {
   repeated yadgar.task.v1.TaskStatus statuses = 2;
   int32 page_size = 3;
   string page_token = 4;
+  // Tag NAMES to filter by (ADR-1799 OR9). task expands them with one
+  // yadgar.tagapi.v1.TagService.ExpandTags call and passes the id sets to
+  // task-db as ListTasksRequest.require_tags: a task qualifies when it
+  // carries, for every name, the canonical tag or an alias of it. A name tag
+  // does not know matches nothing, so the page is empty. More than 32 names
+  // is refused with INVALID_ARGUMENT. An ExpandTags refusal passes through
+  // with its status; any other ExpandTags failure answers UNAVAILABLE.
+  // Empty: no tag filter and no tag call.
+  repeated string require_tags = 5;
 }
 message FindTasksResponse {
   repeated yadgar.task.v1.Task tasks = 1;
   string next_page_token = 2;
+  // One row per distinct tag id in the page, plus each ALIAS row's target,
+  // from one tag BatchGetTags call (ADR-1799). The read fails open: when
+  // BatchGetTags fails, this is empty and `warnings` says so.
+  repeated yadgar.tag.v1.Tag tag_rows = 3;
+  // "TAG_NAMES_UNAVAILABLE: <code>" when the BatchGetTags call failed.
+  repeated string warnings = 4;
 }
 
 message EditTaskRequest {

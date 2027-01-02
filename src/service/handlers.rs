@@ -131,7 +131,13 @@ impl TaskService for Task {
                     .map_err(|e| passthrough(e, "read"))?
                     .into_inner();
 
-                let response = api::ReadTaskResponse { task: got.task };
+                // No tag call in this release (yaadgaar #1097 stage 3 adds the
+                // BatchGetTags that fills these), so no rows and no warning.
+                let response = api::ReadTaskResponse {
+                    task: got.task,
+                    tag_rows: vec![],
+                    warnings: vec![],
+                };
                 Ok(response)
             },
             |r| Outcome {
@@ -163,6 +169,14 @@ impl TaskService for Task {
 
         call.run(
             async move {
+                // Tag NAMES need tag's ExpandTags, which this release does not
+                // call (yaadgaar #1097 stage 3). An unfiltered page would look
+                // like an answer, so refuse as stage 3 does with no tag host.
+                if !req.require_tags.is_empty() {
+                    return Err(Status::unavailable(
+                        "require_tags needs the tag service, which this task release does not call",
+                    ));
+                }
                 let found = deadline
                     .call(
                         self.ceiling,
@@ -171,6 +185,7 @@ impl TaskService for Task {
                             statuses: req.statuses,
                             page_size: req.page_size,
                             page_token: req.page_token,
+                            require_tags: vec![],
                         }),
                         |r| {
                             let mut db = self.db.clone();
@@ -184,6 +199,9 @@ impl TaskService for Task {
                 let response = api::FindTasksResponse {
                     tasks: found.tasks,
                     next_page_token: found.next_page_token,
+                    // As on ReadTask: no tag call in this release.
+                    tag_rows: vec![],
+                    warnings: vec![],
                 };
                 Ok(response)
             },
