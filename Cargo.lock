@@ -1979,7 +1979,7 @@ dependencies = [
 [[package]]
 name = "yadgar-dial"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/dial.git?tag=v0.3.3#934354bbb4ddeab514abd5b38c6163b41932c57f"
+source = "git+https://github.com/yadgarhq/dial.git?tag=v0.3.8#d4c37a3626dbc480c4562aa627100e9d6139531a"
 dependencies = [
  "metrics",
  "rustls",
@@ -2037,7 +2037,7 @@ dependencies = [
 [[package]]
 name = "yadgar-telemetry"
 version = "0.1.0"
-source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.7#ba3eda8e60cc7a7966a18254804ef8fc640b889e"
+source = "git+https://github.com/yadgarhq/telemetry.git?tag=v0.3.11#c96770937244e5c8b558865b12d06e0c6ce99ddf"
 dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
